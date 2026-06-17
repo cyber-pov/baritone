@@ -27,6 +27,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
 import com.mojang.blaze3d.platform.DestFactor;
 import com.mojang.blaze3d.platform.SourceFactor;
+import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -53,6 +54,41 @@ public interface IRenderer {
         .withDepthWrite(false)
         .withCull(false)
         .buildSnippet();
+
+    RenderPipeline.Snippet BARITONE_FILLED_SNIPPET = RenderPipeline.builder()
+        .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+        .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+        .withVertexShader("core/position_color")
+        .withFragmentShader("core/position_color")
+        .withBlend(new BlendFunction(
+            SourceFactor.SRC_ALPHA,
+            DestFactor.ONE_MINUS_SRC_ALPHA,
+            SourceFactor.ONE,
+            DestFactor.ZERO
+        ))
+        .withDepthWrite(false)
+        .withCull(false)
+        .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
+        .buildSnippet();
+
+    RenderType filledNoDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
+        "renderType/baritone_filled_no_depth",
+        RenderSetup.builder(RenderPipeline.builder(BARITONE_FILLED_SNIPPET)
+                .withLocation("pipelines/baritone_filled_no_depth")
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .build())
+            .bufferSize(1536)
+            .createRenderSetup()
+    );
+    RenderType filledWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
+        "renderType/baritone_filled_with_depth",
+        RenderSetup.builder(RenderPipeline.builder(BARITONE_FILLED_SNIPPET)
+                .withLocation("pipelines/baritone_filled_with_depth")
+                .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                .build())
+            .bufferSize(1536)
+            .createRenderSetup()
+    );
 
     RenderType linesWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
         "renderType/baritone_lines_with_depth",
@@ -90,6 +126,61 @@ public interface IRenderer {
 
     static BufferBuilder startLines(Color color) {
         return startLines(color, .4f);
+    }
+
+    static BufferBuilder startFilled(Color color, float alpha) {
+        glColor(color, alpha);
+        return tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+    }
+
+    static void endFilled(BufferBuilder bufferBuilder, boolean ignoreDepth) {
+        MeshData meshData = bufferBuilder.build();
+        if (meshData != null) {
+            if (ignoreDepth) {
+                filledNoDepthRenderType.draw(meshData);
+            } else {
+                filledWithDepthRenderType.draw(meshData);
+            }
+        }
+    }
+
+    static void emitFilledAABB(BufferBuilder bufferBuilder, PoseStack stack, AABB aabb) {
+        AABB d = aabb.move(-renderManager.renderPosX(), -renderManager.renderPosY(), -renderManager.renderPosZ());
+        PoseStack.Pose pose = stack.last();
+        float r = color[0], g = color[1], b = color[2], a = color[3];
+        float x0 = (float) d.minX, x1 = (float) d.maxX;
+        float y0 = (float) d.minY, y1 = (float) d.maxY;
+        float z0 = (float) d.minZ, z1 = (float) d.maxZ;
+        // bottom
+        bufferBuilder.addVertex(pose, x0, y0, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y0, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y0, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y0, z1).setColor(r, g, b, a);
+        // top
+        bufferBuilder.addVertex(pose, x0, y1, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y1, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z0).setColor(r, g, b, a);
+        // north (z-)
+        bufferBuilder.addVertex(pose, x0, y0, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y1, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y0, z0).setColor(r, g, b, a);
+        // south (z+)
+        bufferBuilder.addVertex(pose, x0, y0, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y0, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y1, z1).setColor(r, g, b, a);
+        // west (x-)
+        bufferBuilder.addVertex(pose, x0, y0, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y0, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y1, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x0, y1, z0).setColor(r, g, b, a);
+        // east (x+)
+        bufferBuilder.addVertex(pose, x1, y0, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z0).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y1, z1).setColor(r, g, b, a);
+        bufferBuilder.addVertex(pose, x1, y0, z1).setColor(r, g, b, a);
     }
 
     static void endLines(BufferBuilder bufferBuilder, boolean ignoredDepth) {

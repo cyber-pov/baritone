@@ -195,6 +195,17 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private double randomYawOffset;
         private double randomPitchOffset;
 
+        // Velocity-based S-curve state (antiCheatCompatibility path)
+        private float yawVelocity   = 0f;
+        private float pitchVelocity = 0f;
+        private float yawResidual   = 0f; // GCD fractional carry-over
+        private float pitchResidual = 0f;
+        private boolean advancedThisTick = false; // guard: advance velocity only once per tick
+
+        private static final float MAX_SPEED = 40f;   // deg/tick hard cap
+        private static final float SMOOTHING  = 0.65f; // 0=instant velocity change, 1=never
+        private static final float NOISE      = 0.03f; // hand-tremor amplitude (deg)
+
         public AbstractAimProcessor(IPlayerContext ctx) {
             this.ctx = ctx;
             this.rand = new ForkableRandom();
@@ -203,15 +214,19 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private AbstractAimProcessor(final AbstractAimProcessor source) {
             this.ctx = source.ctx;
             this.rand = source.rand.fork();
-            this.randomYawOffset = source.randomYawOffset;
+            this.randomYawOffset  = source.randomYawOffset;
             this.randomPitchOffset = source.randomPitchOffset;
+            this.yawVelocity   = source.yawVelocity;
+            this.pitchVelocity = source.pitchVelocity;
+            this.yawResidual   = source.yawResidual;
+            this.pitchResidual = source.pitchResidual;
         }
 
         @Override
         public final Rotation peekRotation(final Rotation rotation) {
             final Rotation prev = this.getPrevRotation();
 
-            float desiredYaw = rotation.getYaw();
+            float desiredYaw   = rotation.getYaw();
             float desiredPitch = rotation.getPitch();
 
             // In other words, the target doesn't care about the pitch, so it used playerRotations().getPitch()
@@ -220,19 +235,26 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 desiredPitch = nudgeToLevel(desiredPitch);
             }
 
-            desiredYaw += this.randomYawOffset;
+            if (Baritone.settings().antiCheatCompatibility.value) {
+                // randomLooking is intentionally skipped — the velocity model's built-in NOISE
+                // handles micro-variation; adding randomLooking offsets on top would create a
+                // jittery target that the velocity model would try to chase
+                return calculateAntiCheatRotation(prev, desiredYaw, desiredPitch);
+            }
+
+            desiredYaw   += this.randomYawOffset;
             desiredPitch += this.randomPitchOffset;
 
             return new Rotation(
-                    this.calculateMouseMove(prev.getYaw(), desiredYaw),
+                    this.calculateMouseMove(prev.getYaw(),   desiredYaw),
                     this.calculateMouseMove(prev.getPitch(), desiredPitch)
             ).clamp();
         }
 
         @Override
         public final void tick() {
-            // randomLooking
-            this.randomYawOffset = (this.rand.nextDouble() - 0.5) * Baritone.settings().randomLooking.value;
+            // randomLooking (used only when antiCheatCompatibility is off)
+            this.randomYawOffset   = (this.rand.nextDouble() - 0.5) * Baritone.settings().randomLooking.value;
             this.randomPitchOffset = (this.rand.nextDouble() - 0.5) * Baritone.settings().randomLooking.value;
 
             // randomLooking113
@@ -241,6 +263,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 random *= 4;
             }
             this.randomYawOffset += random * Baritone.settings().randomLooking113.value;
+
+            // allow velocity to advance again next peek
+            this.advancedThisTick = false;
         }
 
         @Override
@@ -278,6 +303,78 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         protected abstract Rotation getPrevRotation();
 
         /**
+         * Velocity-based S-curve rotation matching the human-data model from RotationManager.
+         * Velocity ramps up (ease-in) then decelerates near target (ease-out), producing a
+         * natural S-curve. GCD snapping ensures every applied delta is a mouse-valid angle.
+         * Anti-duplicate-look prevents back-to-back identical packets (Grim AimDuplicateLook).
+         */
+        private Rotation calculateAntiCheatRotation(Rotation prev, float targetYaw, float targetPitch) {
+            float dy = wrapDeg(targetYaw   - prev.getYaw());
+            float dp =          targetPitch - prev.getPitch();
+
+            // Advance velocity state once per game tick
+            if (!this.advancedThisTick) {
+                this.advancedThisTick = true;
+
+                float cap   = MAX_SPEED;
+                float accel = (1.0f - SMOOTHING) * cap;
+
+                // Proportional target velocities (what a pure lerp would want this tick)
+                float wantedYaw   = clamp(dy * 0.45f,         -cap,        cap);
+                float wantedPitch = clamp(dp * 0.45f * 0.4f,  -cap * 0.4f, cap * 0.4f);
+
+                // S-curve: velocity approaches wanted, limited by accel per tick
+                this.yawVelocity   = clamp(this.yawVelocity   + clamp(wantedYaw   - this.yawVelocity,   -accel,        accel),        -cap,        cap);
+                this.pitchVelocity = clamp(this.pitchVelocity + clamp(wantedPitch - this.pitchVelocity, -accel * 0.4f, accel * 0.4f), -cap * 0.4f, cap * 0.4f);
+
+                // Micro-noise simulates hand tremor; applied every tick including after alignment
+                if (NOISE > 0f) {
+                    this.yawVelocity   += (float) (this.rand.nextDouble() * 2.0 - 1.0) * NOISE;
+                    this.pitchVelocity += (float) (this.rand.nextDouble() * 2.0 - 1.0) * NOISE * 0.4f;
+                }
+            }
+
+            // GCD snapping: each applied delta must be a mouse-valid angle step.
+            // Residuals carry the dropped fraction forward so long-run aim is unchanged.
+            float gcd = mouseToAngle(1);
+            float appliedYaw   = snapToGcd(this.yawVelocity,   gcd, true);
+            float appliedPitch = snapToGcd(this.pitchVelocity, gcd, false);
+
+            // Anti-duplicate-look: two bit-identical (yaw,pitch) packets back-to-back is the
+            // signature Grim's AimDuplicateLook keys on. Force one mouse-valid step on a random
+            // axis and fold it into the residual so the next tick walks it back.
+            if (appliedYaw == 0f && appliedPitch == 0f) {
+                float step = gcd > 0f ? gcd : 0.01f;
+                float dir = this.rand.nextDouble() > 0.5 ? step : -step;
+                if (this.rand.nextDouble() > 0.5) { appliedYaw   = dir; this.yawResidual   -= dir; }
+                else                               { appliedPitch = dir; this.pitchResidual -= dir; }
+            }
+
+            return new Rotation(prev.getYaw() + appliedYaw, prev.getPitch() + appliedPitch).clamp();
+        }
+
+        private float snapToGcd(float delta, float gcd, boolean isYaw) {
+            if (gcd <= 0f) return delta;
+            float residual = isYaw ? this.yawResidual : this.pitchResidual;
+            float desired  = delta + residual;
+            float snapped  = Math.round(desired / gcd) * gcd;
+            if (isYaw) this.yawResidual   = desired - snapped;
+            else       this.pitchResidual = desired - snapped;
+            return snapped;
+        }
+
+        private static float wrapDeg(float v) {
+            v %= 360f;
+            if (v >= 180f)  v -= 360f;
+            if (v < -180f)  v += 360f;
+            return v;
+        }
+
+        private static float clamp(float v, float min, float max) {
+            return Math.max(min, Math.min(max, v));
+        }
+
+        /**
          * Nudges the player's pitch to a regular level. (Between {@code -20} and {@code 10}, increments are by {@code 1})
          */
         private float nudgeToLevel(float pitch) {
@@ -291,7 +388,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
         private float calculateMouseMove(float current, float target) {
             final float delta = target - current;
-            final double deltaPx = angleToMouse(delta); // yes, even the mouse movements use double
+            final double deltaPx = angleToMouse(delta);
             return current + mouseToAngle(deltaPx);
         }
 

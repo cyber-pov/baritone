@@ -129,93 +129,108 @@ public final class PathRenderer implements IRenderer {
     }
 
     public static void drawPath(PoseStack stack, List<BetterBlockPos> positions, int startIndex, Color color, boolean fadeOut, int fadeStart0, int fadeEnd0, double offset) {
-        BufferBuilder bufferBuilder = IRenderer.startLines(color);
-
+        boolean ignoreDepth = settings.renderPathIgnoreDepth.value;
+        float lineWidth = settings.pathRenderLineWidthPixels.value;
         int fadeStart = fadeStart0 + startIndex;
         int fadeEnd = fadeEnd0 + startIndex;
 
+        // Pass 1: outer glow (wide + transparent)
+        BufferBuilder glowBB = IRenderer.startLines(color, 0.15f);
         for (int i = startIndex, next; i < positions.size() - 1; i = next) {
             BetterBlockPos start = positions.get(i);
             BetterBlockPos end = positions.get(next = i + 1);
-
-            int dirX = end.x - start.x;
-            int dirY = end.y - start.y;
-            int dirZ = end.z - start.z;
-
+            int dirX = end.x - start.x, dirY = end.y - start.y, dirZ = end.z - start.z;
             while (next + 1 < positions.size() && (!fadeOut || next + 1 < fadeStart) &&
-                    (dirX == positions.get(next + 1).x - end.x &&
-                            dirY == positions.get(next + 1).y - end.y &&
-                            dirZ == positions.get(next + 1).z - end.z)) {
+                    dirX == positions.get(next + 1).x - end.x &&
+                    dirY == positions.get(next + 1).y - end.y &&
+                    dirZ == positions.get(next + 1).z - end.z) {
                 end = positions.get(++next);
             }
+            if (fadeOut && i > fadeEnd) break;
+            emitPathLine(glowBB, stack, start.x, start.y, start.z, end.x, end.y, end.z, offset, lineWidth * 2.5f);
+        }
+        IRenderer.endLines(glowBB, ignoreDepth);
 
+        // Pass 2: core line
+        BufferBuilder coreBB = IRenderer.startLines(color, 0.75f);
+        for (int i = startIndex, next; i < positions.size() - 1; i = next) {
+            BetterBlockPos start = positions.get(i);
+            BetterBlockPos end = positions.get(next = i + 1);
+            int dirX = end.x - start.x, dirY = end.y - start.y, dirZ = end.z - start.z;
+            while (next + 1 < positions.size() && (!fadeOut || next + 1 < fadeStart) &&
+                    dirX == positions.get(next + 1).x - end.x &&
+                    dirY == positions.get(next + 1).y - end.y &&
+                    dirZ == positions.get(next + 1).z - end.z) {
+                end = positions.get(++next);
+            }
             if (fadeOut) {
                 float alpha;
-
                 if (i <= fadeStart) {
-                    alpha = 0.4F;
+                    alpha = 0.75F;
                 } else {
-                    if (i > fadeEnd) {
-                        break;
-                    }
-                    alpha = 0.4F * (1.0F - (float) (i - fadeStart) / (float) (fadeEnd - fadeStart));
+                    if (i > fadeEnd) break;
+                    alpha = 0.75F * (1.0F - (float) (i - fadeStart) / (float) (fadeEnd - fadeStart));
                 }
                 IRenderer.glColor(color, alpha);
             }
-
-            emitPathLine(bufferBuilder, stack, start.x, start.y, start.z, end.x, end.y, end.z, offset);
+            emitPathLine(coreBB, stack, start.x, start.y, start.z, end.x, end.y, end.z, offset, lineWidth);
         }
-
-        IRenderer.endLines(bufferBuilder, settings.renderPathIgnoreDepth.value);
+        IRenderer.endLines(coreBB, ignoreDepth);
     }
 
-    private static void emitPathLine(BufferBuilder bufferBuilder, PoseStack stack, double x1, double y1, double z1, double x2, double y2, double z2, double offset) {
+    private static void emitPathLine(BufferBuilder bufferBuilder, PoseStack stack, double x1, double y1, double z1, double x2, double y2, double z2, double offset, float lineWidth) {
         final double extraOffset = offset + 0.03D;
-
-        double vpX = posX();
-        double vpY = posY();
-        double vpZ = posZ();
+        double vpX = posX(), vpY = posY(), vpZ = posZ();
         boolean renderPathAsFrickinThingy = !settings.renderPathAsLine.value;
 
         IRenderer.emitLine(bufferBuilder, stack,
                 x1 + offset - vpX, y1 + offset - vpY, z1 + offset - vpZ,
                 x2 + offset - vpX, y2 + offset - vpY, z2 + offset - vpZ,
-                settings.pathRenderLineWidthPixels.value
+                lineWidth
         );
         if (renderPathAsFrickinThingy) {
             IRenderer.emitLine(bufferBuilder, stack,
                     x2 + offset - vpX, y2 + offset - vpY, z2 + offset - vpZ,
                     x2 + offset - vpX, y2 + extraOffset - vpY, z2 + offset - vpZ,
-                    settings.pathRenderLineWidthPixels.value
+                    lineWidth
             );
             IRenderer.emitLine(bufferBuilder, stack,
                     x2 + offset - vpX, y2 + extraOffset - vpY, z2 + offset - vpZ,
                     x1 + offset - vpX, y1 + extraOffset - vpY, z1 + offset - vpZ,
-                    settings.pathRenderLineWidthPixels.value
+                    lineWidth
             );
             IRenderer.emitLine(bufferBuilder, stack,
                     x1 + offset - vpX, y1 + extraOffset - vpY, z1 + offset - vpZ,
                     x1 + offset - vpX, y1 + offset - vpY, z1 + offset - vpZ,
-                    settings.pathRenderLineWidthPixels.value
+                    lineWidth
             );
         }
     }
 
     public static void drawManySelectionBoxes(PoseStack stack, Entity player, Collection<BlockPos> positions, Color color) {
-        BufferBuilder bufferBuilder = IRenderer.startLines(color);
+        boolean ignoreDepth = settings.renderSelectionBoxesIgnoreDepth.value;
+        float lineWidth = settings.pathRenderLineWidthPixels.value;
+        BlockStateInterface bsi = new BlockStateInterface(BaritoneAPI.getProvider().getPrimaryBaritone().getPlayerContext());
 
-        //BlockPos blockpos = movingObjectPositionIn.getBlockPos();
-        BlockStateInterface bsi = new BlockStateInterface(BaritoneAPI.getProvider().getPrimaryBaritone().getPlayerContext()); // TODO this assumes same dimension between primary baritone and render view? is this safe?
-
+        // Glow pass
+        BufferBuilder glowBB = IRenderer.startLines(color, 0.12f);
         positions.forEach(pos -> {
             BlockState state = bsi.get0(pos);
             VoxelShape shape = state.getShape(player.level(), pos);
-            AABB toDraw = shape.isEmpty() ? Shapes.block().bounds() : shape.bounds();
-            toDraw = toDraw.move(pos);
-            IRenderer.emitAABB(bufferBuilder, stack, toDraw, .002D, settings.pathRenderLineWidthPixels.value);
+            AABB toDraw = (shape.isEmpty() ? Shapes.block().bounds() : shape.bounds()).move(pos);
+            IRenderer.emitAABB(glowBB, stack, toDraw, .002D, lineWidth * 2.5f);
         });
+        IRenderer.endLines(glowBB, ignoreDepth);
 
-        IRenderer.endLines(bufferBuilder, settings.renderSelectionBoxesIgnoreDepth.value);
+        // Core pass
+        BufferBuilder coreBB = IRenderer.startLines(color, 0.7f);
+        positions.forEach(pos -> {
+            BlockState state = bsi.get0(pos);
+            VoxelShape shape = state.getShape(player.level(), pos);
+            AABB toDraw = (shape.isEmpty() ? Shapes.block().bounds() : shape.bounds()).move(pos);
+            IRenderer.emitAABB(coreBB, stack, toDraw, .002D, lineWidth);
+        });
+        IRenderer.endLines(coreBB, ignoreDepth);
     }
 
     public static void drawGoal(PoseStack stack, IPlayerContext ctx, Goal goal, float partialTicks, Color color) {
@@ -233,9 +248,11 @@ public final class PathRenderer implements IRenderer {
         double minZ, maxZ;
         double minY, maxY;
         double y, y1, y2;
+        float pulse = (float) (0.60 + 0.30 * Math.sin(System.nanoTime() / 8.0e8));
         if (!settings.renderGoalAnimated.value) {
             // y = 1 causes rendering issues when the player is at the same y as the top of a block for some reason
             y = 0.999F;
+            pulse = 0.75f;
         } else {
             y = Mth.cos((float) (((float) ((System.nanoTime() / 100000L) % 20000L)) / 20000F * Math.PI * 2));
         }
@@ -257,7 +274,7 @@ public final class PathRenderer implements IRenderer {
                 y2 -= 0.5;
                 maxY--;
             }
-            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender);
+            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender, pulse);
         } else if (goal instanceof GoalXZ) {
             GoalXZ goalPos = (GoalXZ) goal;
             minY = ctx.world().getMinY();
@@ -282,13 +299,13 @@ public final class PathRenderer implements IRenderer {
             y2 = 0;
             minY -= renderPosY;
             maxY -= renderPosY;
-            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender);
+            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender, pulse);
         } else if (goal instanceof GoalComposite) {
             // Simple way to determine if goals can be batched, without having some sort of GoalRenderer
             boolean batch = Arrays.stream(((GoalComposite) goal).goals()).allMatch(IGoalRenderPos.class::isInstance);
             BufferBuilder buf = bufferBuilder;
             if (batch) {
-                buf = IRenderer.startLines(color, settings.goalRenderLineWidthPixels.value);
+                buf = IRenderer.startLines(color, pulse);
             }
             for (Goal g : ((GoalComposite) goal).goals()) {
                 drawGoal(buf, stack, ctx, g, partialTicks, color, !batch);
@@ -308,28 +325,38 @@ public final class PathRenderer implements IRenderer {
             maxY = minY + 2;
             y1 = 1 + y + goalpos.level - renderPosY;
             y2 = 1 - y + goalpos.level - renderPosY;
-            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender);
+            drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender, pulse);
         }
     }
 
-    private static void drawDankLitGoalBox(BufferBuilder bufferBuilder, PoseStack stack, Color colorIn, double minX, double maxX, double minZ, double maxZ, double minY, double maxY, double y1, double y2, boolean setupRender) {
+    private static void drawDankLitGoalBox(BufferBuilder bufferBuilder, PoseStack stack, Color colorIn, double minX, double maxX, double minZ, double maxZ, double minY, double maxY, double y1, double y2, boolean setupRender, float pulse) {
+        boolean ignoreDepth = settings.renderGoalIgnoreDepth.value;
+        float lineWidth = settings.goalRenderLineWidthPixels.value;
+
+        // Filled transparent faces
+        AABB fillBox = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+        BufferBuilder fillBB = IRenderer.startFilled(colorIn, pulse * 0.12f);
+        IRenderer.emitFilledAABB(fillBB, stack, fillBox);
+        IRenderer.endFilled(fillBB, ignoreDepth);
+
         if (setupRender) {
-            bufferBuilder = IRenderer.startLines(colorIn);
+            IRenderer.glColor(colorIn, pulse);
+            bufferBuilder = IRenderer.startLines(colorIn, pulse);
         }
 
-        renderHorizontalQuad(bufferBuilder, stack, minX, maxX, minZ, maxZ, y1, settings.goalRenderLineWidthPixels.value);
-        renderHorizontalQuad(bufferBuilder, stack, minX, maxX, minZ, maxZ, y2, settings.goalRenderLineWidthPixels.value);
+        renderHorizontalQuad(bufferBuilder, stack, minX, maxX, minZ, maxZ, y1, lineWidth);
+        renderHorizontalQuad(bufferBuilder, stack, minX, maxX, minZ, maxZ, y2, lineWidth);
 
         for (double y = minY; y < maxY; y += 16) {
             double max = Math.min(maxY, y + 16);
-            IRenderer.emitLine(bufferBuilder, stack, minX, y, minZ, minX, max, minZ, 0.0, 1.0, 0.0, settings.goalRenderLineWidthPixels.value);
-            IRenderer.emitLine(bufferBuilder, stack, maxX, y, minZ, maxX, max, minZ, 0.0, 1.0, 0.0, settings.goalRenderLineWidthPixels.value);
-            IRenderer.emitLine(bufferBuilder, stack, maxX, y, maxZ, maxX, max, maxZ, 0.0, 1.0, 0.0, settings.goalRenderLineWidthPixels.value);
-            IRenderer.emitLine(bufferBuilder, stack, minX, y, maxZ, minX, max, maxZ, 0.0, 1.0, 0.0, settings.goalRenderLineWidthPixels.value);
+            IRenderer.emitLine(bufferBuilder, stack, minX, y, minZ, minX, max, minZ, 0.0, 1.0, 0.0, lineWidth);
+            IRenderer.emitLine(bufferBuilder, stack, maxX, y, minZ, maxX, max, minZ, 0.0, 1.0, 0.0, lineWidth);
+            IRenderer.emitLine(bufferBuilder, stack, maxX, y, maxZ, maxX, max, maxZ, 0.0, 1.0, 0.0, lineWidth);
+            IRenderer.emitLine(bufferBuilder, stack, minX, y, maxZ, minX, max, maxZ, 0.0, 1.0, 0.0, lineWidth);
         }
 
         if (setupRender) {
-            IRenderer.endLines(bufferBuilder, settings.renderGoalIgnoreDepth.value);
+            IRenderer.endLines(bufferBuilder, ignoreDepth);
         }
     }
 

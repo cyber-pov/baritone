@@ -29,6 +29,14 @@ public class SelectionRenderer implements IRenderer, AbstractGameEventListener {
             return;
         }
 
+        // Filled transparent faces
+        BufferBuilder fillBB = IRenderer.startFilled(settings.colorSelection.value, opacity * 0.35f);
+        for (ISelection selection : selections) {
+            IRenderer.emitFilledAABB(fillBB, stack, selection.aabb().inflate(SELECTION_BOX_EXPANSION));
+        }
+        IRenderer.endFilled(fillBB, ignoreDepth);
+
+        // Wireframe
         BufferBuilder bufferBuilder = IRenderer.startLines(settings.colorSelection.value, opacity);
 
         for (ISelection selection : selections) {

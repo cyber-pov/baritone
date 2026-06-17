@@ -739,18 +739,18 @@ public final class Settings {
     /**
      * Line width of the path when rendered, in pixels
      */
-    public final Setting<Float> pathRenderLineWidthPixels = new Setting<>(5F);
+    public final Setting<Float> pathRenderLineWidthPixels = new Setting<>(2.5F);
 
     /**
      * Line width of the goal when rendered, in pixels
      */
-    public final Setting<Float> goalRenderLineWidthPixels = new Setting<>(3F);
+    public final Setting<Float> goalRenderLineWidthPixels = new Setting<>(2.0F);
 
     /**
      * Start fading out the path at 20 movements ahead, and stop rendering it entirely 30 movements ahead.
      * Improves FPS.
      */
-    public final Setting<Boolean> fadePath = new Setting<>(false);
+    public final Setting<Boolean> fadePath = new Setting<>(true);
 
     /**
      * Move without having to force the client-sided rotations
@@ -1312,72 +1312,72 @@ public final class Settings {
     /**
      * The color of the current path
      */
-    public final Setting<Color> colorCurrentPath = new Setting<>(Color.RED);
+    public final Setting<Color> colorCurrentPath = new Setting<>(new Color(0, 212, 255));
 
     /**
      * The color of the next path
      */
-    public final Setting<Color> colorNextPath = new Setting<>(Color.MAGENTA);
+    public final Setting<Color> colorNextPath = new Setting<>(new Color(0, 136, 255));
 
     /**
      * The color of the blocks to break
      */
-    public final Setting<Color> colorBlocksToBreak = new Setting<>(Color.RED);
+    public final Setting<Color> colorBlocksToBreak = new Setting<>(new Color(255, 100, 0));
 
     /**
      * The color of the blocks to place
      */
-    public final Setting<Color> colorBlocksToPlace = new Setting<>(Color.GREEN);
+    public final Setting<Color> colorBlocksToPlace = new Setting<>(new Color(0, 255, 136));
 
     /**
      * The color of the blocks to walk into
      */
-    public final Setting<Color> colorBlocksToWalkInto = new Setting<>(Color.MAGENTA);
+    public final Setting<Color> colorBlocksToWalkInto = new Setting<>(new Color(68, 136, 255));
 
     /**
      * The color of the best path so far
      */
-    public final Setting<Color> colorBestPathSoFar = new Setting<>(Color.BLUE);
+    public final Setting<Color> colorBestPathSoFar = new Setting<>(new Color(0, 68, 255));
 
     /**
      * The color of the path to the most recent considered node
      */
-    public final Setting<Color> colorMostRecentConsidered = new Setting<>(Color.CYAN);
+    public final Setting<Color> colorMostRecentConsidered = new Setting<>(new Color(0, 255, 204));
 
     /**
      * The color of the goal box
      */
-    public final Setting<Color> colorGoalBox = new Setting<>(Color.GREEN);
+    public final Setting<Color> colorGoalBox = new Setting<>(new Color(0, 255, 238));
 
     /**
      * The color of the goal box when it's inverted
      */
-    public final Setting<Color> colorInvertedGoalBox = new Setting<>(Color.RED);
+    public final Setting<Color> colorInvertedGoalBox = new Setting<>(new Color(255, 60, 0));
 
     /**
      * The color of all selections
      */
-    public final Setting<Color> colorSelection = new Setting<>(Color.CYAN);
+    public final Setting<Color> colorSelection = new Setting<>(new Color(0, 204, 255));
 
     /**
      * The color of the selection pos 1
      */
-    public final Setting<Color> colorSelectionPos1 = new Setting<>(Color.BLACK);
+    public final Setting<Color> colorSelectionPos1 = new Setting<>(new Color(255, 170, 0));
 
     /**
      * The color of the selection pos 2
      */
-    public final Setting<Color> colorSelectionPos2 = new Setting<>(Color.ORANGE);
+    public final Setting<Color> colorSelectionPos2 = new Setting<>(new Color(255, 0, 204));
 
     /**
      * The opacity of the selection. 0 is completely transparent, 1 is completely opaque
      */
-    public final Setting<Float> selectionOpacity = new Setting<>(.5f);
+    public final Setting<Float> selectionOpacity = new Setting<>(.3f);
 
     /**
      * Line width of the goal when rendered, in pixels
      */
-    public final Setting<Float> selectionLineWidth = new Setting<>(2F);
+    public final Setting<Float> selectionLineWidth = new Setting<>(1.5F);
 
     /**
      * Render selections
