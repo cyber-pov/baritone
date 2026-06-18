@@ -302,12 +302,23 @@ public final class PathRenderer implements IRenderer {
             drawDankLitGoalBox(bufferBuilder, stack, color, minX, maxX, minZ, maxZ, minY, maxY, y1, y2, setupRender, pulse);
         } else if (goal instanceof GoalComposite) {
             // Simple way to determine if goals can be batched, without having some sort of GoalRenderer
-            boolean batch = Arrays.stream(((GoalComposite) goal).goals()).allMatch(IGoalRenderPos.class::isInstance);
+            Goal[] subGoals = ((GoalComposite) goal).goals();
+            boolean batch = Arrays.stream(subGoals).allMatch(IGoalRenderPos.class::isInstance);
             BufferBuilder buf = bufferBuilder;
             if (batch) {
+                boolean ignoreDepth = settings.renderGoalIgnoreDepth.value;
+                BufferBuilder fillBB = IRenderer.startFilled(color, pulse * 0.12f);
+                for (Goal g : subGoals) {
+                    AABB fillAabb = goalFillAabb((IGoalRenderPos) g, g, renderPosX, renderPosY, renderPosZ);
+                    if (fillAabb != null) {
+                        IRenderer.emitFilledAABB(fillBB, stack, fillAabb);
+                    }
+                }
+                IRenderer.endFilled(fillBB, ignoreDepth);
+
                 buf = IRenderer.startLines(color, pulse);
             }
-            for (Goal g : ((GoalComposite) goal).goals()) {
+            for (Goal g : subGoals) {
                 drawGoal(buf, stack, ctx, g, partialTicks, color, !batch);
             }
             if (batch) {
@@ -333,11 +344,14 @@ public final class PathRenderer implements IRenderer {
         boolean ignoreDepth = settings.renderGoalIgnoreDepth.value;
         float lineWidth = settings.goalRenderLineWidthPixels.value;
 
-        // Filled transparent faces
-        AABB fillBox = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
-        BufferBuilder fillBB = IRenderer.startFilled(colorIn, pulse * 0.12f);
-        IRenderer.emitFilledAABB(fillBB, stack, fillBox);
-        IRenderer.endFilled(fillBB, ignoreDepth);
+        // Filled transparent faces for standalone goals only.
+        // GoalComposite (e.g. #mine) batches fill in drawGoal to avoid dozens of separate draw calls.
+        if (setupRender) {
+            AABB fillBox = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+            BufferBuilder fillBB = IRenderer.startFilled(colorIn, pulse * 0.12f);
+            IRenderer.emitFilledAABB(fillBB, stack, fillBox);
+            IRenderer.endFilled(fillBB, ignoreDepth);
+        }
 
         if (setupRender) {
             IRenderer.glColor(colorIn, pulse);
@@ -358,6 +372,21 @@ public final class PathRenderer implements IRenderer {
         if (setupRender) {
             IRenderer.endLines(bufferBuilder, ignoreDepth);
         }
+    }
+
+    @Nullable
+    private static AABB goalFillAabb(IGoalRenderPos goal, Goal goalInstance, double renderPosX, double renderPosY, double renderPosZ) {
+        BlockPos goalPos = goal.getGoalPos();
+        double minX = goalPos.getX() + 0.002 - renderPosX;
+        double maxX = goalPos.getX() + 1 - 0.002 - renderPosX;
+        double minZ = goalPos.getZ() + 0.002 - renderPosZ;
+        double maxZ = goalPos.getZ() + 1 - 0.002 - renderPosZ;
+        double minY = goalPos.getY() - renderPosY;
+        double maxY = minY + 2;
+        if (goalInstance instanceof GoalGetToBlock || goalInstance instanceof GoalTwoBlocks) {
+            maxY--;
+        }
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private static void renderHorizontalQuad(BufferBuilder bufferBuilder, PoseStack stack, double minX, double maxX, double minZ, double maxZ, double y, float lineWidth) {

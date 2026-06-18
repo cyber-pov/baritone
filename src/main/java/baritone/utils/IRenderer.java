@@ -55,38 +55,19 @@ public interface IRenderer {
         .withCull(false)
         .buildSnippet();
 
-    RenderPipeline.Snippet BARITONE_FILLED_SNIPPET = RenderPipeline.builder()
-        .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-        .withUniform("Projection", UniformType.UNIFORM_BUFFER)
-        .withVertexShader("core/position_color")
-        .withFragmentShader("core/position_color")
-        .withBlend(new BlendFunction(
-            SourceFactor.SRC_ALPHA,
-            DestFactor.ONE_MINUS_SRC_ALPHA,
-            SourceFactor.ONE,
-            DestFactor.ZERO
-        ))
-        .withDepthWrite(false)
-        .withCull(false)
-        .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
-        .buildSnippet();
-
     RenderType filledNoDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
         "renderType/baritone_filled_no_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_FILLED_SNIPPET)
+        RenderSetup.builder(RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getFilledSnippet())
                 .withLocation("pipelines/baritone_filled_no_depth")
                 .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                 .build())
-            .bufferSize(1536)
+            .bufferSize(8192)
             .createRenderSetup()
     );
     RenderType filledWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
         "renderType/baritone_filled_with_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_FILLED_SNIPPET)
-                .withLocation("pipelines/baritone_filled_with_depth")
-                .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
-                .build())
-            .bufferSize(1536)
+        RenderSetup.builder(((IRenderPipelines) new RenderPipelines()).getDebugFilledBoxPipeline())
+            .bufferSize(8192)
             .createRenderSetup()
     );
 

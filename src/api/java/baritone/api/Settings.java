@@ -797,6 +797,13 @@ public final class Settings {
     public final Setting<Boolean> antiCheatCompatibility = new Setting<>(true);
 
     /**
+     * Controls the smoothness of the S-curve rotation model used when antiCheatCompatibility is enabled.
+     * 0.0 = velocity changes instantly (less smooth, faster to target), 1.0 = velocity never changes (infinitely smooth).
+     * Lower values reach the target rotation faster; higher values produce a more gradual human-like arc.
+     */
+    public final Setting<Double> velocitySmoothing = new Setting<>(0.65);
+
+    /**
      * Exclusively use cached chunks for pathing
      * <p>
      * Never turn this on
