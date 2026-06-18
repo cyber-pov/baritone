@@ -29,6 +29,7 @@ import baritone.pathing.movement.MovementState.MovementTarget;
 import baritone.pathing.precompute.Ternary;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.ToolSet;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -760,8 +761,7 @@ public interface MovementHelper extends ActionCosts, Helper {
                 double faceY = (placeAt.getY() + against1.getY() + 0.5D) * 0.5D;
                 double faceZ = (placeAt.getZ() + against1.getZ() + 1.0D) * 0.5D;
                 Rotation place = RotationUtils.calcRotationFromVec3d(wouldSneak ? RayTraceUtils.inferSneakingEyePosition(ctx.player()) : ctx.playerHead(), new Vec3(faceX, faceY, faceZ), ctx.playerRotations());
-                Rotation actual = baritone.getLookBehavior().getAimProcessor().peekRotation(place);
-                HitResult res = RayTraceUtils.rayTraceTowards(ctx.player(), actual, ctx.playerController().getBlockReachDistance(), wouldSneak);
+                HitResult res = RayTraceUtils.rayTraceTowards(ctx.player(), place, ctx.playerController().getBlockReachDistance(), wouldSneak);
                 if (res != null && res.getType() == HitResult.Type.BLOCK && ((BlockHitResult) res).getBlockPos().equals(against1) && ((BlockHitResult) res).getBlockPos().relative(((BlockHitResult) res).getDirection()).equals(placeAt)) {
                     state.setTarget(new MovementTarget(place, true));
                     found = true;
@@ -783,6 +783,9 @@ public interface MovementHelper extends ActionCosts, Helper {
                     state.setInput(Input.SNEAK, true);
                 }
                 ((Baritone) baritone).getInventoryBehavior().selectThrowawayForLocation(true, placeAt.getX(), placeAt.getY(), placeAt.getZ());
+                if (Baritone.settings().debugPhaseInfo.value) {
+                    Helper.HELPER.logDirect("[Phase] Place: READY_TO_PLACE", ChatFormatting.DARK_AQUA);
+                }
                 return PlaceResult.READY_TO_PLACE;
             }
         }
@@ -791,6 +794,9 @@ public interface MovementHelper extends ActionCosts, Helper {
                 state.setInput(Input.SNEAK, true);
             }
             ((Baritone) baritone).getInventoryBehavior().selectThrowawayForLocation(true, placeAt.getX(), placeAt.getY(), placeAt.getZ());
+            if (Baritone.settings().debugPhaseInfo.value) {
+                Helper.HELPER.logDirect("[Phase] Place: ATTEMPTING", ChatFormatting.DARK_AQUA);
+            }
             return PlaceResult.ATTEMPTING;
         }
         return PlaceResult.NO_OPTION;

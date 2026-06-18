@@ -679,6 +679,11 @@ public final class Settings {
     public final Setting<Boolean> chatDebug = new Setting<>(false);
 
     /**
+     * デバッグ用: Movementフェーズとブロック設置イベントをチャットに表示する
+     */
+    public final Setting<Boolean> debugPhaseInfo = new Setting<>(false);
+
+    /**
      * Allow chat based control of Baritone. Most likely should be disabled when Baritone is imported for use in
      * something else
      */
@@ -1549,6 +1554,7 @@ public final class Settings {
      * Verbose chat logging in elytra mode
      */
     public final Setting<Boolean> elytraChatSpam = new Setting<>(false);
+
 
     /**
      * A map of lowercase setting field names to their respective setting

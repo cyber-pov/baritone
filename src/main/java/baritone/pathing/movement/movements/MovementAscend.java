@@ -37,6 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public class MovementAscend extends Movement {
 
     private int ticksWithoutPlacement = 0;
+    private boolean prevCrouching = false;
 
     public MovementAscend(IBaritone baritone, BetterBlockPos src, BetterBlockPos dest) {
         super(baritone, src, dest, new BetterBlockPos[]{dest, src.above(2), dest.above()}, dest.below());
@@ -46,6 +47,7 @@ public class MovementAscend extends Movement {
     public void reset() {
         super.reset();
         ticksWithoutPlacement = 0;
+        prevCrouching = false;
     }
 
     @Override
@@ -160,9 +162,8 @@ public class MovementAscend extends Movement {
             // this check should run even when in preparing state (breaking blocks)
             return state.setStatus(MovementStatus.UNREACHABLE);
         }
+
         super.updateState(state);
-        // TODO incorporate some behavior from ActionClimb (specifically how it waited until it was at most 1.2 blocks away before starting to jump
-        // for efficiency in ascending minimal height staircases, which is just repeated MovementAscend, so that it doesn't bonk its head on the ceiling repeatedly)
         if (state.getStatus() != MovementStatus.RUNNING) {
             return state;
         }
@@ -171,20 +172,24 @@ public class MovementAscend extends Movement {
             return state.setStatus(MovementStatus.SUCCESS);
         }
 
+        boolean nowCrouching = ctx.player().isCrouching();
+        boolean crouchTransition = nowCrouching != prevCrouching;
+        prevCrouching = nowCrouching;
+
         BlockState jumpingOnto = BlockStateInterface.get(ctx, positionToPlace);
         if (!MovementHelper.canWalkOn(ctx, positionToPlace, jumpingOnto)) {
             ticksWithoutPlacement++;
-            if (MovementHelper.attemptToPlaceABlock(state, baritone, dest.below(), false, true) == PlaceResult.READY_TO_PLACE) {
-                state.setInput(Input.SNEAK, true);
-                if (ctx.player().isCrouching()) {
-                    state.setInput(Input.CLICK_RIGHT, true);
-                }
+            if (MovementHelper.attemptToPlaceABlock(state, baritone, dest.below(), false, false) == PlaceResult.READY_TO_PLACE) {
+                state.setInput(Input.CLICK_RIGHT, true);
             }
             if (ticksWithoutPlacement > 10) {
-                // After 10 ticks without placement, we might be standing in the way, move back
                 state.setInput(Input.MOVE_BACK, true);
+                state.setInput(Input.SNEAK, true);
             }
-
+            return state;
+        }
+        state.setInput(Input.SNEAK, false);
+        if (crouchTransition) {
             return state;
         }
         MovementHelper.moveTowards(ctx, state, dest);

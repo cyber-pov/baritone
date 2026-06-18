@@ -45,6 +45,23 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     private Rotation serverRotation;
 
     /**
+     * The actual rotation computed in PRE, reused in onPlayerRotationMove to avoid double residual consumption.
+     */
+    private Rotation cachedActualRotation;
+
+    /**
+     * The aimed rotation from the previous tick. Applied in onTick(IN) so that USE_ITEM packets sent during
+     * handleKeybinds() carry the same yaw/pitch as the previous movement packet, preventing BadPacketsJ.
+     */
+    private Rotation lastAppliedRotation;
+
+    /**
+     * The true player rotation saved before onTick(IN) overrides it with lastAppliedRotation.
+     * Used in PRE as prevRotation so POST correctly restores the player's original look direction.
+     */
+    private Rotation preTickOriginalRotation;
+
+    /**
      * The last player rotation. Used to restore the player's angle when using free look.
      *
      * @see Settings#freeLook
@@ -76,6 +93,17 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onTick(TickEvent event) {
         if (event.getType() == TickEvent.Type.IN) {
+            // Apply last tick's aim rotation before handleKeybinds() runs so that USE_ITEM packets
+            // sent during handleKeybinds() carry the same rotation as the previous movement packet.
+            // freeLook users control their own yRot, so skip for them.
+            if (this.lastAppliedRotation != null && !Baritone.settings().freeLook.value) {
+                this.preTickOriginalRotation = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
+                ctx.player().setYRot(this.lastAppliedRotation.getYaw());
+                ctx.player().setXRot(this.lastAppliedRotation.getPitch());
+            } else {
+                this.preTickOriginalRotation = null;
+            }
+            this.lastAppliedRotation = null; // cleared here; PRE will repopulate if navigation is active
             this.processor.tick();
         }
     }
@@ -94,10 +122,15 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                     return;
                 }
 
-                this.prevRotation = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
-                final Rotation actual = this.processor.peekRotation(this.target.rotation);
-                ctx.player().setYRot(actual.getYaw());
-                ctx.player().setXRot(actual.getPitch());
+                // Use the true original rotation (before onTick may have overridden it)
+                this.prevRotation = this.preTickOriginalRotation != null
+                        ? this.preTickOriginalRotation
+                        : new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
+                this.preTickOriginalRotation = null;
+                this.cachedActualRotation = this.processor.peekRotation(this.target.rotation);
+                this.lastAppliedRotation = this.cachedActualRotation; // persist for next tick's USE_ITEM fix
+                ctx.player().setYRot(this.cachedActualRotation.getYaw());
+                ctx.player().setXRot(this.cachedActualRotation.getPitch());
                 break;
             }
             case POST: {
@@ -124,6 +157,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                     //ctx.player().yRotO = prevRotation.getYaw();
                     this.prevRotation = null;
                 }
+                this.cachedActualRotation = null;
                 // The target is done being used for this game tick, so it can be invalidated
                 this.target = null;
                 break;
@@ -149,6 +183,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onWorldEvent(WorldEvent event) {
         this.serverRotation = null;
         this.target = null;
+        this.lastAppliedRotation = null;
+        this.preTickOriginalRotation = null;
     }
 
     public void pig() {
@@ -169,7 +205,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onPlayerRotationMove(RotationMoveEvent event) {
         if (this.target != null) {
-            final Rotation actual = this.processor.peekRotation(this.target.rotation);
+            final Rotation actual = this.cachedActualRotation != null
+                    ? this.cachedActualRotation
+                    : this.processor.peekRotation(this.target.rotation);
             event.setYaw(actual.getYaw());
             event.setPitch(actual.getPitch());
         }

@@ -18,6 +18,7 @@
 package baritone.pathing.movement.movements;
 
 import baritone.Baritone;
+import net.minecraft.ChatFormatting;
 import baritone.api.IBaritone;
 import baritone.api.pathing.movement.MovementStatus;
 import baritone.api.utils.BetterBlockPos;
@@ -40,6 +41,9 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Set;
 
 public class MovementPillar extends Movement {
+
+    private boolean lastCorrectionMode = false;
+    private int correctionTicks = 0;
 
     public MovementPillar(IBaritone baritone, BetterBlockPos start, BetterBlockPos end) {
         super(baritone, start, end, new BetterBlockPos[]{start.above(2)}, start);
@@ -223,25 +227,48 @@ public class MovementPillar extends Movement {
             }
 
 
-            state.setInput(Input.SNEAK, ctx.player().position().y > dest.getY() || ctx.player().position().y < src.getY() + 0.2D); // delay placement by 1 tick for ncp compatibility
-            // since (lower down) we only right click once player.isSneaking, and that happens the tick after we request to sneak
+            state.setInput(Input.SNEAK, ctx.player().position().y > dest.getY());
 
             double diffX = ctx.player().position().x - (dest.getX() + 0.5);
             double diffZ = ctx.player().position().z - (dest.getZ() + 0.5);
             double dist = Math.sqrt(diffX * diffX + diffZ * diffZ);
             double flatMotion = Math.sqrt(ctx.player().getDeltaMovement().x * ctx.player().getDeltaMovement().x + ctx.player().getDeltaMovement().z * ctx.player().getDeltaMovement().z);
-            if (dist > 0.17) {//why 0.17? because it seemed like a good number, that's why
+            // Only correct horizontal position when near the ground (src level).
+            // Do not fire while airborne or landing (y >= src+0.5): that adds unexpected
+            // MOVE_FORWARD during SNEAK=true landing, causing bursts of Simulation flags.
+            boolean nearGround = ctx.player().position().y < src.getY() + 0.5;
+            if (dist > 0.17 && nearGround) {//why 0.17? because it seemed like a good number, that's why
                 //[explanation added after baritone port lol] also because it needs to be less than 0.2 because of the 0.3 sneak limit
                 //and 0.17 is reasonably less than 0.2
 
-                // If it's been more than forty ticks of trying to jump and we aren't done yet, go forward, maybe we are stuck
-                state.setInput(Input.MOVE_FORWARD, true);
+                // Set rotation target now so the velocity model starts converging to yawToCenter
+                // while the player decelerates.  Delay MOVE_FORWARD until nearly stopped so the
+                // actual movement-packet yaw has converged; pushing before that sends the player
+                // in the wrong direction and causes oscillation.
+                float yawToCenter = (float) Math.toDegrees(Math.atan2(diffX, -diffZ));
+                state.setTarget(new MovementState.MovementTarget(
+                        new Rotation(yawToCenter, rotation.getPitch()).clamp(), true));
+                if (flatMotion < 0.05) {
+                    state.setInput(Input.MOVE_FORWARD, true);
+                }
 
-                // revise our target to both yaw and pitch if we're going to be moving forward
-                state.setTarget(new MovementState.MovementTarget(rotation, true));
-            } else if (flatMotion < 0.05) {
-                // If our Y coordinate is above our goal, stop jumping
+                if (Baritone.settings().debugPhaseInfo.value) {
+                    correctionTicks++;
+                    if (!lastCorrectionMode || correctionTicks % 10 == 0) {
+                        logDirect(String.format("[Pillar] CORRECT dist=%.3f y=%.2f fm=%.3f", dist, ctx.player().position().y, flatMotion), ChatFormatting.YELLOW);
+                    }
+                    lastCorrectionMode = true;
+                }
+            } else {
                 state.setInput(Input.JUMP, ctx.player().position().y < dest.getY());
+
+                if (Baritone.settings().debugPhaseInfo.value) {
+                    if (lastCorrectionMode) {
+                        logDirect(String.format("[Pillar] JUMP dist=%.3f y=%.2f", dist, ctx.player().position().y), ChatFormatting.YELLOW);
+                    }
+                    lastCorrectionMode = false;
+                    correctionTicks = 0;
+                }
             }
 
 
