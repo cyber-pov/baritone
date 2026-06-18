@@ -651,12 +651,13 @@ public interface MovementHelper extends ActionCosts, Helper {
     }
 
     static void moveTowards(IPlayerContext ctx, MovementState state, BlockPos pos) {
-        state.setTarget(new MovementTarget(
-                RotationUtils.calcRotationFromVec3d(ctx.playerHead(),
-                        VecUtils.getBlockPosCenter(pos),
-                        ctx.playerRotations()).withPitch(ctx.playerRotations().getPitch()),
-                false
-        )).setInput(Input.MOVE_FORWARD, true);
+        Rotation rot = RotationUtils.calcRotationFromVec3d(ctx.playerHead(),
+                VecUtils.getBlockPosCenter(pos),
+                ctx.playerRotations());
+        // Clamp pitch to walking range so falling/descending doesn't cause extreme downward look
+        float pitch = Math.max(-35f, Math.min(20f, rot.getPitch()));
+        state.setTarget(new MovementTarget(rot.withPitch(pitch), false))
+             .setInput(Input.MOVE_FORWARD, true);
     }
 
     /**

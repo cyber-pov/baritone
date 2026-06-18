@@ -236,26 +236,20 @@ public class MovementPillar extends Movement {
             // Only correct horizontal position when near the ground (src level).
             // Do not fire while airborne or landing (y >= src+0.5): that adds unexpected
             // MOVE_FORWARD during SNEAK=true landing, causing bursts of Simulation flags.
+            // Player half-width = 0.3, block half-width = 0.5 → margin = 0.2
+            // If either axis exceeds 0.2, the player's edge would overhang the block
+            boolean outsideBB = Math.abs(diffX) > 0.2 || Math.abs(diffZ) > 0.2;
             boolean nearGround = ctx.player().position().y < src.getY() + 0.5;
-            if (dist > 0.17 && nearGround) {//why 0.17? because it seemed like a good number, that's why
-                //[explanation added after baritone port lol] also because it needs to be less than 0.2 because of the 0.3 sneak limit
-                //and 0.17 is reasonably less than 0.2
-
-                // Set rotation target now so the velocity model starts converging to yawToCenter
-                // while the player decelerates.  Delay MOVE_FORWARD until nearly stopped so the
-                // actual movement-packet yaw has converged; pushing before that sends the player
-                // in the wrong direction and causes oscillation.
+            if (outsideBB && nearGround) {
                 float yawToCenter = (float) Math.toDegrees(Math.atan2(diffX, -diffZ));
                 state.setTarget(new MovementState.MovementTarget(
                         new Rotation(yawToCenter, rotation.getPitch()).clamp(), true));
-                if (flatMotion < 0.05) {
-                    state.setInput(Input.MOVE_FORWARD, true);
-                }
+                state.setInput(Input.MOVE_FORWARD, true);
 
                 if (Baritone.settings().debugPhaseInfo.value) {
                     correctionTicks++;
                     if (!lastCorrectionMode || correctionTicks % 10 == 0) {
-                        logDirect(String.format("[Pillar] CORRECT dist=%.3f y=%.2f fm=%.3f", dist, ctx.player().position().y, flatMotion), ChatFormatting.YELLOW);
+                        logDirect(String.format("[Pillar] CORRECT dx=%.3f dz=%.3f y=%.2f fm=%.3f", diffX, diffZ, ctx.player().position().y, flatMotion), ChatFormatting.YELLOW);
                     }
                     lastCorrectionMode = true;
                 }

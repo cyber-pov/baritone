@@ -240,7 +240,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private float pitchResidual = 0f;
         private boolean advancedThisTick = false; // guard: advance velocity only once per tick
 
-        private static final float MAX_SPEED = 40f;   // deg/tick hard cap
+        private static final float MAX_SPEED = 40f;   // deg/tick absolute ceiling (never exceed this)
         private static final float NOISE      = 0.03f; // hand-tremor amplitude (deg)
 
         public AbstractAimProcessor(IPlayerContext ctx) {
@@ -353,7 +353,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             if (!this.advancedThisTick) {
                 this.advancedThisTick = true;
 
-                float cap   = MAX_SPEED;
+                float cap   = (float) Math.min(MAX_SPEED, Baritone.settings().maxRotationSpeed.value);
                 float accel = (float) ((1.0 - Baritone.settings().velocitySmoothing.value) * cap);
 
                 // Proportional target velocities (what a pure lerp would want this tick)

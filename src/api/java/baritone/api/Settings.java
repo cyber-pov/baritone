@@ -809,6 +809,13 @@ public final class Settings {
     public final Setting<Double> velocitySmoothing = new Setting<>(0.65);
 
     /**
+     * Maximum rotation speed in degrees per tick (yaw). Lower = slower, more human-like turns.
+     * Works together with velocitySmoothing: this caps the top speed, smoothing controls acceleration.
+     * Default 40 (no limit). Try 15-20 for noticeably slower rotation.
+     */
+    public final Setting<Double> maxRotationSpeed = new Setting<>(40.0);
+
+    /**
      * Exclusively use cached chunks for pathing
      * <p>
      * Never turn this on

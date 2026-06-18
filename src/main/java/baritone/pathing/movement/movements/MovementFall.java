@@ -92,6 +92,8 @@ public class MovementFall extends Movement {
 
         BlockPos playerFeet = ctx.playerFeet();
         Rotation toDest = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), VecUtils.getBlockPosCenter(dest), ctx.playerRotations());
+        // Clamp pitch so falling toward a block below doesn't cause extreme downward rotation
+        toDest = toDest.withPitch(Math.max(-35f, Math.min(20f, toDest.getPitch())));
         Rotation targetRotation = null;
         BlockState destState = ctx.world().getBlockState(dest);
         Block destBlock = destState.getBlock();
@@ -136,9 +138,6 @@ public class MovementFall extends Movement {
         }
         Vec3 destCenter = VecUtils.getBlockPosCenter(dest); // we are moving to the 0.5 center not the edge (like if we were falling on a ladder)
         if (Math.abs(ctx.player().position().x + ctx.player().getDeltaMovement().x - destCenter.x) > 0.1 || Math.abs(ctx.player().position().z + ctx.player().getDeltaMovement().z - destCenter.z) > 0.1) {
-            if (!ctx.player().onGround() && Math.abs(ctx.player().getDeltaMovement().y) > 0.4) {
-                state.setInput(Input.SNEAK, true);
-            }
             state.setInput(Input.MOVE_FORWARD, true);
         }
         Vec3i avoid = Optional.ofNullable(avoid()).map(Direction::getUnitVec3i).orElse(null);
@@ -154,7 +153,9 @@ public class MovementFall extends Movement {
         }
         if (targetRotation == null) {
             Vec3 destCenterOffset = new Vec3(destCenter.x + 0.125 * avoid.getX(), destCenter.y, destCenter.z + 0.125 * avoid.getZ());
-            state.setTarget(new MovementTarget(RotationUtils.calcRotationFromVec3d(ctx.playerHead(), destCenterOffset, ctx.playerRotations()), false));
+            Rotation fallRot = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), destCenterOffset, ctx.playerRotations());
+            fallRot = fallRot.withPitch(Math.max(-35f, Math.min(20f, fallRot.getPitch())));
+            state.setTarget(new MovementTarget(fallRot, false));
         }
         return state;
     }
