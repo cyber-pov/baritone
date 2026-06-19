@@ -82,6 +82,18 @@ public final class BaritonePlayerContext implements IPlayerContext {
 
     @Override
     public HitResult objectMouseOver() {
+        // When the bot controls the client view (freeLook off), defer to vanilla's own crosshair result so that
+        // our interaction decisions match exactly what the client will actually send. Baritone's ray trace runs a
+        // tick ahead of the rendered crosshair, so gating a click on it can fire before vanilla's crosshair has
+        // reached the block — vanilla then sends an air-use USE_ITEM packet (which Grim flags as BadPacketsJ)
+        // instead of USE_ITEM_ON. Under freeLook the client view is the player's manual look rather than the bot's
+        // aim, so there we must fall back to ray tracing from the (silent) server rotation.
+        // Also require the camera to still be attached to the player: mods like Freecam detach the camera
+        // entity, so mc.hitResult is then traced from the free camera rather than the player's eyes and would
+        // no longer line up with the block the bot is targeting.
+        if (!Baritone.settings().freeLook.value && this.mc.hitResult != null && this.mc.getCameraEntity() == this.mc.player) {
+            return this.mc.hitResult;
+        }
         return RayTraceUtils.rayTraceTowards(player(), playerRotations(), playerController().getBlockReachDistance());
     }
 }

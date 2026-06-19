@@ -32,6 +32,7 @@ import baritone.pathing.movement.Movement;
 import baritone.pathing.movement.MovementHelper;
 import baritone.pathing.movement.movements.*;
 import baritone.utils.BlockStateInterface;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.Tuple;
@@ -75,6 +76,11 @@ public class PathExecutor implements IPathExecutor, Helper {
     private final IPlayerContext ctx;
 
     private boolean sprintNextTick;
+
+    // Tracks the last reported phase so debugPhaseInfo only logs on change instead of every tick
+    private String lastPhaseName = null;
+    private MovementStatus lastPhaseStatus = null;
+    private boolean lastSneakState = false;
 
     public PathExecutor(PathingBehavior behavior, IPath path) {
         this.behavior = behavior;
@@ -222,6 +228,19 @@ public class PathExecutor implements IPathExecutor, Helper {
             return true;
         }
         MovementStatus movementStatus = movement.update();
+        if (Baritone.settings().debugPhaseInfo.value) {
+            String name = movement.getClass().getSimpleName();
+            if (!name.equals(lastPhaseName) || movementStatus != lastPhaseStatus) {
+                logDirect("[Phase] " + name + " " + movementStatus, ChatFormatting.DARK_AQUA);
+                lastPhaseName = name;
+                lastPhaseStatus = movementStatus;
+            }
+            boolean sneakNow = behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK);
+            if (sneakNow != lastSneakState) {
+                logDirect("[Sneak] " + (sneakNow ? "ON" : "OFF") + " (" + name + ")", ChatFormatting.GOLD);
+                lastSneakState = sneakNow;
+            }
+        }
         if (movementStatus == UNREACHABLE || movementStatus == FAILED) {
             logDebug("Movement returns status " + movementStatus);
             cancel();

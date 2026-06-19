@@ -63,6 +63,19 @@ public final class ForkableRandom {
         return (this.next() >>> 11) * DOUBLE_UNIT;
     }
 
+    /**
+     * @return A normally distributed double with mean {@code 0} and standard deviation {@code 1}, via the
+     * Box-Muller transform. Stateless (consumes two uniforms per call) so that {@link #fork} stays a pure copy.
+     */
+    public double nextGaussian() {
+        double u1 = this.nextDouble();
+        final double u2 = this.nextDouble();
+        if (u1 < 1e-12) {
+            u1 = 1e-12; // guard against log(0)
+        }
+        return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+    }
+
     public long next() {
         final long result = rotl(this.s[0] + this.s[3], 23) + this.s[0];
         final long t = this.s[1] << 17;

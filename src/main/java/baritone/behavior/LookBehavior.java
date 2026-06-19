@@ -56,6 +56,14 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     private final Deque<Float> smoothYawBuffer;
     private final Deque<Float> smoothPitchBuffer;
 
+    /**
+     * The rotation computed once in {@link PlayerUpdateEvent.State#PRE} and reused in
+     * {@link #onPlayerRotationMove(RotationMoveEvent)} within the same tick. Reusing the cached value guarantees
+     * the angle sent to the server is bit-identical to the angle used by the movement physics, and prevents the
+     * velocity model's GCD residual from being consumed twice per tick.
+     */
+    private Rotation cachedActualRotation;
+
     public LookBehavior(Baritone baritone) {
         super(baritone);
         this.processor = new AimProcessor(baritone.getPlayerContext());
@@ -95,9 +103,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 }
 
                 this.prevRotation = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
-                final Rotation actual = this.processor.peekRotation(this.target.rotation);
-                ctx.player().setYRot(actual.getYaw());
-                ctx.player().setXRot(actual.getPitch());
+                this.cachedActualRotation = this.processor.peekRotation(this.target.rotation);
+                ctx.player().setYRot(this.cachedActualRotation.getYaw());
+                ctx.player().setXRot(this.cachedActualRotation.getPitch());
                 break;
             }
             case POST: {
@@ -124,6 +132,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                     //ctx.player().yRotO = prevRotation.getYaw();
                     this.prevRotation = null;
                 }
+                this.cachedActualRotation = null;
                 // The target is done being used for this game tick, so it can be invalidated
                 this.target = null;
                 break;
@@ -149,6 +158,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onWorldEvent(WorldEvent event) {
         this.serverRotation = null;
         this.target = null;
+        this.cachedActualRotation = null;
     }
 
     public void pig() {
@@ -169,7 +179,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onPlayerRotationMove(RotationMoveEvent event) {
         if (this.target != null) {
-            final Rotation actual = this.processor.peekRotation(this.target.rotation);
+            // Reuse the rotation already computed in PRE so the movement physics uses the exact same angle
+            // that was sent to the server. Falling back to a fresh peek would consume the velocity model's
+            // GCD residual a second time and desync the movement direction from the server rotation.
+            final Rotation actual = this.cachedActualRotation != null
+                    ? this.cachedActualRotation
+                    : this.processor.peekRotation(this.target.rotation);
             event.setYaw(actual.getYaw());
             event.setPitch(actual.getPitch());
         }
@@ -195,6 +210,32 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private double randomYawOffset;
         private double randomPitchOffset;
 
+        // --- Velocity model state (used when Settings#velocity is enabled) ---
+        // Angular velocity in mouse pixels per tick, persisted across ticks to give the rotation momentum.
+        private float pxVelYaw;
+        private float pxVelPitch;
+        // Fractional-pixel carry-over so that snapping each applied delta to an integer pixel does not bias
+        // the long-run aim away from the target.
+        private float yawResidual;
+        private float pitchResidual;
+        // Ornstein-Uhlenbeck hand-tremor state, in pixels. Unlike independent per-tick noise, this is correlated
+        // across ticks (smooth wander) and Gaussian, matching how a real hand trembles — which defeats anti-cheat
+        // checks on the distribution and autocorrelation of rotation deltas.
+        private float tremorYaw;
+        private float tremorPitch;
+        // Guard so the velocity integrator advances at most once per game tick even though peekRotation may be
+        // called several times per tick (PRE, onPlayerRotationMove, place/break reach checks, simulation forks).
+        private boolean advancedThisTick;
+
+        // Hand-characteristic constants, expressed in pixels/degrees and independent of sensitivity. Sensitivity
+        // maps these to on-screen degrees, exactly like a real mouse, so the feel scales naturally with sens.
+        private static final float VEL_GAIN = 0.45f;   // proportional ease-out gain toward the target
+        private static final float VEL_ACCEL_FRAC = 0.35f; // fraction of the ceiling reachable per tick (ease-in)
+        private static final float VEL_MAX_DEG = 45.0f; // high safety ceiling (deg/tick); rarely active, never a plateau
+        private static final float VEL_PITCH_SCALE = 0.4f; // pitch turns slower than yaw, as for a real player
+        private static final float TREMOR_RHO = 0.80f;  // OU correlation: higher = smoother wander across ticks
+        private static final float TREMOR_SIGMA = 0.5f; // per-tick Gaussian kick of the tremor, in pixels
+
         public AbstractAimProcessor(IPlayerContext ctx) {
             this.ctx = ctx;
             this.rand = new ForkableRandom();
@@ -205,6 +246,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             this.rand = source.rand.fork();
             this.randomYawOffset = source.randomYawOffset;
             this.randomPitchOffset = source.randomPitchOffset;
+            this.pxVelYaw = source.pxVelYaw;
+            this.pxVelPitch = source.pxVelPitch;
+            this.yawResidual = source.yawResidual;
+            this.pitchResidual = source.pitchResidual;
+            this.tremorYaw = source.tremorYaw;
+            this.tremorPitch = source.tremorPitch;
         }
 
         @Override
@@ -218,6 +265,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             // and it's safe to adjust it to a normal level
             if (desiredPitch == prev.getPitch()) {
                 desiredPitch = nudgeToLevel(desiredPitch);
+            }
+
+            if (Baritone.settings().velocityLook.value) {
+                // The velocity model carries its own micro-variation through the bell-shaped curve, so the
+                // randomLooking offsets are intentionally skipped to avoid chasing a jittering target.
+                return calculateVelocityRotation(prev, desiredYaw, desiredPitch);
             }
 
             desiredYaw += this.randomYawOffset;
@@ -241,6 +294,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 random *= 4;
             }
             this.randomYawOffset += random * Baritone.settings().randomLooking113.value;
+
+            // Let the velocity integrator advance again on the next peek of this tick
+            this.advancedThisTick = false;
         }
 
         @Override
@@ -289,6 +345,96 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             return pitch;
         }
 
+        /**
+         * Human-like rotation with a bell-shaped angular velocity, computed entirely in mouse-pixel space.
+         * <p>
+         * The velocity eases in (acceleration-limited ramp) and eases out (proportional to the remaining
+         * distance), so the peak speed emerges from the size of the turn instead of being clipped to a fixed
+         * cap. There is therefore no constant-velocity plateau, which is the obvious tell of a low speed cap.
+         * Every applied delta is snapped to an integer number of mouse pixels (with the dropped fraction carried
+         * forward), so the rotation lands on the same sensitivity-dependent grid as a real player's mouse.
+         */
+        private Rotation calculateVelocityRotation(Rotation prev, float targetYaw, float targetPitch) {
+            final float gcd = mouseToAngle(1); // degrees per mouse pixel for the active sensitivity
+            if (gcd <= 0f) {
+                return new Rotation(targetYaw, targetPitch).clamp();
+            }
+
+            // Remaining distance to the target, in mouse pixels (shortest arc for yaw)
+            final float remYawPx = wrapDegrees(targetYaw - prev.getYaw()) / gcd;
+            final float remPitchPx = (targetPitch - prev.getPitch()) / gcd;
+
+            // Deadzone: within half a pixel we are already on the closest representable grid point. Rest there
+            // cleanly instead of dithering ±1 pixel forever around a target that lies between grid points.
+            if (Math.abs(remYawPx) < 0.5f && Math.abs(remPitchPx) < 0.5f) {
+                this.pxVelYaw = 0f;
+                this.pxVelPitch = 0f;
+                this.tremorYaw = 0f;
+                this.tremorPitch = 0f;
+                return new Rotation(prev.getYaw(), prev.getPitch()).clamp();
+            }
+
+            // Advance the velocity integrator once per game tick
+            if (!this.advancedThisTick) {
+                this.advancedThisTick = true;
+
+                final float maxPx = VEL_MAX_DEG / gcd;          // safety ceiling, in pixels
+                final float accelPx = maxPx * VEL_ACCEL_FRAC;   // per-tick velocity change limit (ease-in)
+
+                // Proportional target velocity (ease-out): no low cap, so the curve stays bell-shaped
+                final float wantedYaw = remYawPx * VEL_GAIN;
+                final float wantedPitch = remPitchPx * VEL_GAIN * VEL_PITCH_SCALE;
+
+                this.pxVelYaw += clamp(wantedYaw - this.pxVelYaw, -accelPx, accelPx);
+                this.pxVelPitch += clamp(wantedPitch - this.pxVelPitch, -accelPx * VEL_PITCH_SCALE, accelPx * VEL_PITCH_SCALE);
+
+                // High safety ceiling only; normal turns peak well below this so no plateau is produced
+                this.pxVelYaw = clamp(this.pxVelYaw, -maxPx, maxPx);
+                this.pxVelPitch = clamp(this.pxVelPitch, -maxPx * VEL_PITCH_SCALE, maxPx * VEL_PITCH_SCALE);
+
+                // Ornstein-Uhlenbeck hand tremor: correlated Gaussian wander. The proportional control above pulls
+                // the aim back toward the target each tick, so this stays bounded instead of drifting off course.
+                this.tremorYaw = TREMOR_RHO * this.tremorYaw + (float) this.rand.nextGaussian() * TREMOR_SIGMA;
+                this.tremorPitch = TREMOR_RHO * this.tremorPitch + (float) this.rand.nextGaussian() * TREMOR_SIGMA * VEL_PITCH_SCALE;
+            }
+
+            // Tremor is folded in before the pixel snap so it lands on the same mouse grid as the rest of the delta
+            final float appliedYaw = snapToPixel(this.pxVelYaw + this.tremorYaw, true) * gcd;
+            final float appliedPitch = snapToPixel(this.pxVelPitch + this.tremorPitch, false) * gcd;
+
+            return new Rotation(prev.getYaw() + appliedYaw, prev.getPitch() + appliedPitch).clamp();
+        }
+
+        /**
+         * Rounds a pixel delta to a whole mouse pixel, carrying the dropped fraction forward so the long-run
+         * aim is unbiased. Each returned value is therefore a mouse-valid step on the sensitivity grid.
+         */
+        private float snapToPixel(float px, boolean isYaw) {
+            final float desired = px + (isYaw ? this.yawResidual : this.pitchResidual);
+            final float snapped = Math.round(desired);
+            if (isYaw) {
+                this.yawResidual = desired - snapped;
+            } else {
+                this.pitchResidual = desired - snapped;
+            }
+            return snapped;
+        }
+
+        private static float wrapDegrees(float deg) {
+            deg %= 360.0f;
+            if (deg >= 180.0f) {
+                deg -= 360.0f;
+            }
+            if (deg < -180.0f) {
+                deg += 360.0f;
+            }
+            return deg;
+        }
+
+        private static float clamp(float value, float min, float max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
         private float calculateMouseMove(float current, float target) {
             final float delta = target - current;
             final double deltaPx = angleToMouse(delta); // yes, even the mouse movements use double
@@ -302,7 +448,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
         private float mouseToAngle(double mouseDelta) {
             // casting float literals to double gets us the precise values used by mc
-            final double f = ctx.minecraft().options.sensitivity().get() * (double) 0.6f + (double) 0.2f;
+            final double configured = Baritone.settings().rotationSensitivity.value;
+            final double sensitivity = configured < 0 ? ctx.minecraft().options.sensitivity().get() : configured;
+            final double f = sensitivity * (double) 0.6f + (double) 0.2f;
             return (float) (mouseDelta * f * f * f * 8.0d) * 0.15f; // yes, one double and one float scaling factor
         }
     }

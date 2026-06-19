@@ -679,6 +679,11 @@ public final class Settings {
     public final Setting<Boolean> chatDebug = new Setting<>(false);
 
     /**
+     * デバッグ用: Movementフェーズとブロック設置イベントをチャットに表示する
+     */
+    public final Setting<Boolean> debugPhaseInfo = new Setting<>(false);
+
+    /**
      * Allow chat based control of Baritone. Most likely should be disabled when Baritone is imported for use in
      * something else
      */
@@ -747,6 +752,16 @@ public final class Settings {
     public final Setting<Float> goalRenderLineWidthPixels = new Setting<>(3F);
 
     /**
+     * Render the path as a soft glowing ribbon (a flat band of light lying along the path) instead of a thin line.
+     */
+    public final Setting<Boolean> renderPathRibbon = new Setting<>(true);
+
+    /**
+     * Full width, in blocks, of the soft glow ribbon used when {@link #renderPathRibbon} is enabled.
+     */
+    public final Setting<Double> pathRibbonWidth = new Setting<>(0.6D);
+
+    /**
      * Start fading out the path at 20 movements ahead, and stop rendering it entirely 30 movements ahead.
      * Improves FPS.
      */
@@ -795,6 +810,24 @@ public final class Settings {
      * directions other than forward, which is picken up by more "advanced" anticheats like AAC, but not NCP.
      */
     public final Setting<Boolean> antiCheatCompatibility = new Setting<>(true);
+
+    /**
+     * Turn the camera with a human-like velocity curve instead of snapping to the target in a single tick.
+     * <p>
+     * The rotation accelerates (ease-in) and decelerates near the target (ease-out), producing a natural
+     * bell-shaped angular velocity. The same rotation is used for both the packet sent to the server and the
+     * movement physics, so the path is followed exactly while the look pattern appears human to anti-cheats.
+     */
+    public final Setting<Boolean> velocityLook = new Setting<>(false);
+
+    /**
+     * The mouse sensitivity used to compute the rotation grid (GCD) when {@link #velocity} is enabled.
+     * <p>
+     * Every rotation delta is snapped to an integer number of mouse pixels for this sensitivity, matching how
+     * a real player's rotations land on a sensitivity-dependent grid. A value of {@code -1} (default) uses the
+     * client's actual in-game sensitivity, which keeps bot rotations on the same grid as any manual mouse input.
+     */
+    public final Setting<Double> rotationSensitivity = new Setting<>(-1.0);
 
     /**
      * Exclusively use cached chunks for pathing
