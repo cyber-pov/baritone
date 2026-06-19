@@ -29,7 +29,21 @@ public class MixinRenderPipelines implements IRenderPipelines {
     @Final @Shadow
     private static RenderPipeline.Snippet LINES_SNIPPET;
 
+    @Final @Shadow
+    private static RenderPipeline.Snippet DEBUG_FILLED_SNIPPET;
+
+    @Final @Shadow
+    private static RenderPipeline DEBUG_FILLED_BOX;
+
     public RenderPipeline.Snippet getLinesSnippet() {
         return LINES_SNIPPET;
+    }
+
+    public RenderPipeline.Snippet getFilledSnippet() {
+        return DEBUG_FILLED_SNIPPET;
+    }
+
+    public RenderPipeline getDebugFilledBoxPipeline() {
+        return DEBUG_FILLED_BOX;
     }
 }
