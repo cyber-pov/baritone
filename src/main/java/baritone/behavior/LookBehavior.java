@@ -241,7 +241,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private boolean advancedThisTick = false; // guard: advance velocity only once per tick
 
         private static final float MAX_SPEED = 40f;   // deg/tick absolute ceiling (never exceed this)
-        private static final float NOISE      = 0.03f; // hand-tremor amplitude (deg)
+        private static final float NOISE      = 1.0f; // hand-tremor amplitude (deg)
 
         public AbstractAimProcessor(IPlayerContext ctx) {
             this.ctx = ctx;
