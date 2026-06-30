@@ -20,6 +20,7 @@ package baritone.utils.player;
 import baritone.Baritone;
 import baritone.api.cache.IWorldData;
 import baritone.api.utils.*;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
@@ -88,12 +89,28 @@ public final class BaritonePlayerContext implements IPlayerContext {
         // reached the block — vanilla then sends an air-use USE_ITEM packet (which Grim flags as BadPacketsJ)
         // instead of USE_ITEM_ON. Under freeLook the client view is the player's manual look rather than the bot's
         // aim, so there we must fall back to ray tracing from the (silent) server rotation.
-        // Also require the camera to still be attached to the player: mods like Freecam detach the camera
-        // entity, so mc.hitResult is then traced from the free camera rather than the player's eyes and would
-        // no longer line up with the block the bot is targeting.
-        if (!Baritone.settings().freeLook.value && this.mc.hitResult != null && this.mc.getCameraEntity() == this.mc.player) {
+        // Also require the camera to still be attached to the player (see cameraAttachedToPlayer): mods like
+        // Freecam detach the view, so mc.hitResult would then be traced from the free camera rather than the
+        // player's eyes and would no longer line up with the block the bot is targeting.
+        if (!Baritone.settings().freeLook.value && this.mc.hitResult != null && cameraAttachedToPlayer()) {
             return this.mc.hitResult;
         }
         return RayTraceUtils.rayTraceTowards(player(), playerRotations(), playerController().getBlockReachDistance());
+    }
+
+    /**
+     * Whether vanilla's {@link Minecraft#hitResult} can be trusted to reflect the player's own first-person line of
+     * sight. A Freecam that swaps the camera entity is caught by the entity check. Meteor's Freecam instead keeps
+     * the player as the camera entity but recomputes the crosshair from the free camera and forces the camera into
+     * detached (third-person) mode, so a detached camera means mc.hitResult no longer matches the player's eyes and
+     * we fall back to ray tracing from the player. Normal third person is also detached, but there the pick stays
+     * player based and our fallback ray trace is equally correct, so distrusting it there is harmless.
+     */
+    private boolean cameraAttachedToPlayer() {
+        if (this.mc.getCameraEntity() != this.mc.player) {
+            return false;
+        }
+        final Camera camera = this.mc.gameRenderer.getMainCamera();
+        return camera == null || !camera.isDetached();
     }
 }

@@ -226,6 +226,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         // Guard so the velocity integrator advances at most once per game tick even though peekRotation may be
         // called several times per tick (PRE, onPlayerRotationMove, place/break reach checks, simulation forks).
         private boolean advancedThisTick;
+        // Reaction-time state. wasSettled records that the aim was resting on its target last tick; reactionTicks
+        // counts down a short freeze after a new target is acquired from rest, modelling human reaction latency.
+        private boolean wasSettled;
+        private int reactionTicks;
 
         // Hand-characteristic constants, expressed in pixels/degrees and independent of sensitivity. Sensitivity
         // maps these to on-screen degrees, exactly like a real mouse, so the feel scales naturally with sens.
@@ -235,6 +239,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private static final float VEL_PITCH_SCALE = 0.4f; // pitch turns slower than yaw, as for a real player
         private static final float TREMOR_RHO = 0.80f;  // OU correlation: higher = smoother wander across ticks
         private static final float TREMOR_SIGMA = 0.5f; // per-tick Gaussian kick of the tremor, in pixels
+        private static final int REACTION_MIN_TICKS = 2;     // ~100ms minimum reaction latency
+        private static final int REACTION_MAX_TICKS = 5;     // ~250ms maximum reaction latency
+        private static final float REACTION_ACQUIRE_DEG = 10.0f; // only re-acquisitions past this trigger a reaction
 
         public AbstractAimProcessor(IPlayerContext ctx) {
             this.ctx = ctx;
@@ -252,6 +259,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             this.pitchResidual = source.pitchResidual;
             this.tremorYaw = source.tremorYaw;
             this.tremorPitch = source.tremorPitch;
+            this.wasSettled = source.wasSettled;
+            this.reactionTicks = source.reactionTicks;
         }
 
         @Override
@@ -371,12 +380,35 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 this.pxVelPitch = 0f;
                 this.tremorYaw = 0f;
                 this.tremorPitch = 0f;
+                this.wasSettled = true;   // resting on target; a later jump counts as a fresh acquisition
+                this.reactionTicks = 0;
                 return new Rotation(prev.getYaw(), prev.getPitch()).clamp();
             }
 
             // Advance the velocity integrator once per game tick
             if (!this.advancedThisTick) {
                 this.advancedThisTick = true;
+
+                // Reaction time: when the aim was resting and a sizeable new target appears, a human takes a beat
+                // to react before the hand starts moving. Gated on wasSettled so it only fires on deliberate
+                // re-acquisition from rest (e.g. aiming at the next block to mine) — never mid-path, so it cannot
+                // delay a corner turn and make the bot overshoot.
+                final float remDeg = Math.max(Math.abs(remYawPx), Math.abs(remPitchPx)) * gcd;
+                if (this.wasSettled && remDeg > REACTION_ACQUIRE_DEG) {
+                    this.reactionTicks = REACTION_MIN_TICKS
+                            + (int) (this.rand.nextDouble() * (REACTION_MAX_TICKS - REACTION_MIN_TICKS + 1));
+                }
+                this.wasSettled = false;
+
+                if (this.reactionTicks > 0) {
+                    this.reactionTicks--;
+                    // hold still while reacting: no velocity build-up, no tremor
+                    this.pxVelYaw = 0f;
+                    this.pxVelPitch = 0f;
+                    this.tremorYaw = 0f;
+                    this.tremorPitch = 0f;
+                    return new Rotation(prev.getYaw(), prev.getPitch()).clamp();
+                }
 
                 final float maxPx = VEL_MAX_DEG / gcd;          // safety ceiling, in pixels
                 final float accelPx = maxPx * VEL_ACCEL_FRAC;   // per-tick velocity change limit (ease-in)

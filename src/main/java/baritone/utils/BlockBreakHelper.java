@@ -24,6 +24,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 /**
  * @author Brady
  * @since 8/25/2018
@@ -31,6 +33,17 @@ import net.minecraft.world.phys.HitResult;
 public final class BlockBreakHelper {
     // base ticks between block breaks caused by tick logic
     private static final int BASE_BREAK_DELAY = 1;
+
+    // Wall-clock time until which breaking is held off after an auto-tool slot switch, to put a human beat
+    // between switching the tool and starting to mine instead of switching and biting in the same instant.
+    private static volatile long toolSwitchCooldownUntil = 0L;
+
+    /**
+     * Called by auto-tool when it actually changes the held slot, to start a 250-500ms break cooldown.
+     */
+    public static void onToolSwitch() {
+        toolSwitchCooldownUntil = System.currentTimeMillis() + 250 + ThreadLocalRandom.current().nextInt(251);
+    }
 
     private final IPlayerContext ctx;
     private boolean wasHitting;
@@ -52,6 +65,10 @@ public final class BlockBreakHelper {
     public void tick(boolean isLeftClick) {
         if (breakDelayTimer > 0) {
             breakDelayTimer--;
+            return;
+        }
+        // Just switched tools via auto-tool: wait out the human cooldown before starting to break.
+        if (System.currentTimeMillis() < toolSwitchCooldownUntil) {
             return;
         }
         HitResult trace = ctx.objectMouseOver();

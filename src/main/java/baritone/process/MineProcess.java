@@ -30,7 +30,9 @@ import baritone.pathing.movement.CalculationContext;
 import baritone.pathing.movement.MovementHelper;
 import baritone.utils.BaritoneProcessHelper;
 import baritone.utils.BlockStateInterface;
+import baritone.utils.OreSim;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -61,6 +63,8 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private GoalRunAway branchPointRunaway;
     private int desiredQuantity;
     private int tickCount;
+    private int lastOreSimCount = -1; // for ORESIM diagnostic logging (only log when the prediction count changes)
+    private Set<BlockPos> oreSimPredicted = Collections.emptySet(); // positions from the last ORESIM scan, trusted past prune when oreSimTrustPredictions is on
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -183,7 +187,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         List<BlockPos> locs = knownOreLocations;
         if (!locs.isEmpty()) {
             CalculationContext context = new CalculationContext(baritone);
-            List<BlockPos> locs2 = prune(context, new ArrayList<>(locs), filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, droppedItemsScan());
+            List<BlockPos> locs2 = prune(context, new ArrayList<>(locs), filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, droppedItemsScan(), oreSimPredicted);
             // can't reassign locs, gotta make a new var locs2, because we use it in a lambda right here, and variables you use in a lambda must be effectively final
             Goal goal = new GoalComposite(locs2.stream().map(loc -> coalesce(loc, locs2, context)).toArray(Goal[]::new));
             knownOreLocations = locs2;
@@ -234,6 +238,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         List<BlockPos> dropped = droppedItemsScan();
         List<BlockPos> locs = searchWorld(context, filter, Baritone.settings().mineMaxOreLocationsCount.value, already, blacklist, dropped);
         locs.addAll(dropped);
+        locs.addAll(oreSimLocations(context, filter, dropped));
         if (locs.isEmpty() && !Baritone.settings().exploreForBlocks.value) {
             logDirect("No locations for " + filter + " known, cancelling");
             if (Baritone.settings().notificationOnMineFail.value) {
@@ -243,6 +248,43 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
             return;
         }
         knownOreLocations = locs;
+    }
+
+    /**
+     * ORESIM: predicted ore locations from the world seed (see {@link Baritone#settings()} oreSim/oreSimSeed).
+     * Returns empty unless enabled, a seed is set, and the player is in the overworld. Predictions are validated
+     * against real blocks by {@link #prune} (loaded chunks) so wrong guesses are dropped automatically.
+     */
+    private List<BlockPos> oreSimLocations(CalculationContext context, BlockOptionalMetaLookup filter, List<BlockPos> dropped) {
+        if (!Baritone.settings().oreSim.value) {
+            return Collections.emptyList();
+        }
+        long seed = Baritone.settings().oreSimSeed.value;
+        if (seed == 0L) {
+            return Collections.emptyList();
+        }
+        if (context.world.dimension() != Level.OVERWORLD) {
+            return Collections.emptyList();
+        }
+        BetterBlockPos feet = context.baritone.getPlayerContext().playerFeet();
+        int radius = Baritone.settings().oreSimChunkRadius.value;
+        try {
+            List<BlockPos> preds = OreSim.instance().predict(seed, feet.x >> 4, feet.z >> 4, radius, filter);
+            oreSimPredicted = preds.isEmpty() ? Collections.emptySet() : new HashSet<>(preds);
+            if (preds.size() != lastOreSimCount) {
+                lastOreSimCount = preds.size();
+                if (preds.isEmpty()) {
+                    logDirect("ORESIM: 0 predictions for " + filter + " within " + radius + " chunks (seed " + seed + "). Check the seed is correct and the server uses vanilla overworld worldgen.");
+                } else {
+                    BlockPos nearest = Collections.min(preds, Comparator.comparingDouble(feet::distSqr));
+                    logDirect("ORESIM: " + preds.size() + " predictions for " + filter + " within " + radius + " chunks, nearest " + nearest.getX() + "," + nearest.getY() + "," + nearest.getZ() + " (~" + (int) Math.sqrt(feet.distSqr(nearest)) + " blocks)");
+                }
+            }
+            return preds;
+        } catch (Throwable t) {
+            logDirect("ORESIM failed: " + t);
+            return Collections.emptyList();
+        }
     }
 
     private boolean internalMiningGoal(BlockPos pos, CalculationContext context, List<BlockPos> locs) {
@@ -377,7 +419,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
             }
         }
 
-        locs = prune(ctx, locs, filter, max, blacklist, dropped);
+        locs = prune(ctx, locs, filter, max, blacklist, dropped, Collections.emptySet());
 
         if (!untracked.isEmpty() || (Baritone.settings().extendCacheOnThreshold.value && locs.size() < max)) {
             locs.addAll(BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(
@@ -391,7 +433,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
         locs.addAll(alreadyKnown);
 
-        return prune(ctx, locs, filter, max, blacklist, dropped);
+        return prune(ctx, locs, filter, max, blacklist, dropped, Collections.emptySet());
     }
 
     private boolean addNearby() {
@@ -422,11 +464,12 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                 }
             }
         }
-        knownOreLocations = prune(new CalculationContext(baritone), knownOreLocations, filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, dropped);
+        knownOreLocations = prune(new CalculationContext(baritone), knownOreLocations, filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, dropped, oreSimPredicted);
         return true;
     }
 
-    private static List<BlockPos> prune(CalculationContext ctx, List<BlockPos> locs2, BlockOptionalMetaLookup filter, int max, List<BlockPos> blacklist, List<BlockPos> dropped) {
+    private static List<BlockPos> prune(CalculationContext ctx, List<BlockPos> locs2, BlockOptionalMetaLookup filter, int max, List<BlockPos> blacklist, List<BlockPos> dropped, Set<BlockPos> trusted) {
+        boolean trustPredictions = Baritone.settings().oreSimTrustPredictions.value && !trusted.isEmpty();
         dropped.removeIf(drop -> {
             for (BlockPos pos : locs2) {
                 if (pos.distSqr(drop) <= 9 && filter.has(ctx.get(pos.getX(), pos.getY(), pos.getZ())) && MineProcess.plausibleToBreak(ctx, pos)) { // TODO maybe drop also has to be supported? no lava below?
@@ -439,8 +482,11 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                 .stream()
                 .distinct()
 
-                // remove any that are within loaded chunks that aren't actually what we want
-                .filter(pos -> !ctx.bsi.worldContainsLoadedChunk(pos.getX(), pos.getZ()) || filter.has(ctx.get(pos.getX(), pos.getY(), pos.getZ())) || dropped.contains(pos))
+                // remove any that are within loaded chunks that aren't actually what we want.
+                // exception: anti-xray hides ore as plain stone, so an ORESIM-predicted position whose loaded block is
+                // still solid (not yet dug) is kept and dug-to-verify instead of dropped — see oreSimTrustPredictions.
+                .filter(pos -> !ctx.bsi.worldContainsLoadedChunk(pos.getX(), pos.getZ()) || filter.has(ctx.get(pos.getX(), pos.getY(), pos.getZ())) || dropped.contains(pos)
+                        || (trustPredictions && trusted.contains(pos) && !MovementHelper.canWalkThrough(ctx, pos.getX(), pos.getY(), pos.getZ())))
 
                 // remove any that are implausible to mine (encased in bedrock, or touching lava)
                 .filter(pos -> MineProcess.plausibleToBreak(ctx, pos))

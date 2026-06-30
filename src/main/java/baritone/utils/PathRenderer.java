@@ -129,10 +129,6 @@ public final class PathRenderer implements IRenderer {
     }
 
     public static void drawPath(PoseStack stack, List<BetterBlockPos> positions, int startIndex, Color color, boolean fadeOut, int fadeStart0, int fadeEnd0, double offset) {
-        if (settings.renderPathRibbon.value) {
-            drawPathRibbon(stack, positions, startIndex, color, fadeOut, fadeStart0, fadeEnd0, offset);
-            return;
-        }
         boolean ignoreDepth = settings.renderPathIgnoreDepth.value;
         float lineWidth = settings.pathRenderLineWidthPixels.value;
         int fadeStart = fadeStart0 + startIndex;
@@ -209,97 +205,6 @@ public final class PathRenderer implements IRenderer {
                     lineWidth
             );
         }
-    }
-
-    /**
-     * Renders the path as a soft glowing ribbon: a flat horizontal band of light lying along the path, with a bright
-     * core fading out to transparent edges. Drawn as two passes (a wide faint halo and a narrower brighter core) of
-     * vertex-coloured quads so that the edges dissolve softly rather than ending in a hard line.
-     */
-    private static void drawPathRibbon(PoseStack stack, List<BetterBlockPos> positions, int startIndex, Color color, boolean fadeOut, int fadeStart0, int fadeEnd0, double offset) {
-        boolean ignoreDepth = settings.renderPathIgnoreDepth.value;
-        int fadeStart = fadeStart0 + startIndex;
-        int fadeEnd = fadeEnd0 + startIndex;
-        double vpX = posX(), vpY = posY(), vpZ = posZ();
-        float[] rgb = color.getColorComponents(null);
-        double fullWidth = settings.pathRibbonWidth.value;
-        double glowHW = fullWidth * 0.5D;
-        double coreHW = fullWidth * 0.22D;
-
-        // Halo pass: wide, faint, fully transparent edges.
-        BufferBuilder glowBB = IRenderer.startFilled(color, 1.0f);
-        for (int i = startIndex; i < positions.size() - 1; i++) {
-            if (fadeOut && i > fadeEnd) {
-                break;
-            }
-            float fade = ribbonFade(fadeOut, i, fadeStart, fadeEnd);
-            emitRibbonSegment(glowBB, stack, positions.get(i), positions.get(i + 1), offset, vpX, vpY, vpZ, rgb, glowHW, 0.16f * fade, 0.0f);
-        }
-        IRenderer.endFilled(glowBB, ignoreDepth);
-
-        // Core pass: narrower, brighter, edges stay slightly lit.
-        BufferBuilder coreBB = IRenderer.startFilled(color, 1.0f);
-        for (int i = startIndex; i < positions.size() - 1; i++) {
-            if (fadeOut && i > fadeEnd) {
-                break;
-            }
-            float fade = ribbonFade(fadeOut, i, fadeStart, fadeEnd);
-            emitRibbonSegment(coreBB, stack, positions.get(i), positions.get(i + 1), offset, vpX, vpY, vpZ, rgb, coreHW, 0.55f * fade, 0.18f * fade);
-        }
-        IRenderer.endFilled(coreBB, ignoreDepth);
-    }
-
-    private static float ribbonFade(boolean fadeOut, int i, int fadeStart, int fadeEnd) {
-        if (!fadeOut || i <= fadeStart) {
-            return 1.0f;
-        }
-        return 1.0f - (float) (i - fadeStart) / (float) (fadeEnd - fadeStart);
-    }
-
-    private static void emitRibbonSegment(BufferBuilder bb, PoseStack stack, BetterBlockPos a, BetterBlockPos b, double offset, double vpX, double vpY, double vpZ, float[] rgb, double hw, float centerA, float edgeA) {
-        double x1 = a.x + offset - vpX, y1 = a.y + offset - vpY, z1 = a.z + offset - vpZ;
-        double x2 = b.x + offset - vpX, y2 = b.y + offset - vpY, z2 = b.z + offset - vpZ;
-        double dx = x2 - x1, dz = z2 - z1;
-        double hlen = Math.sqrt(dx * dx + dz * dz);
-        double px, pz;
-        if (hlen < 1e-4) {
-            // (near-)vertical segment: no horizontal direction, lay the band out along X so it stays visible
-            px = hw;
-            pz = 0.0;
-        } else {
-            px = -dz / hlen * hw;
-            pz = dx / hlen * hw;
-        }
-        // left half: transparent outer edge -> bright centre line
-        emitRibbonQuad(bb, stack, rgb,
-                x1 + px, y1, z1 + pz, edgeA,
-                x2 + px, y2, z2 + pz, edgeA,
-                x2, y2, z2, centerA,
-                x1, y1, z1, centerA);
-        // right half: bright centre line -> transparent outer edge
-        emitRibbonQuad(bb, stack, rgb,
-                x1, y1, z1, centerA,
-                x2, y2, z2, centerA,
-                x2 - px, y2, z2 - pz, edgeA,
-                x1 - px, y1, z1 - pz, edgeA);
-    }
-
-    private static void emitRibbonQuad(BufferBuilder bb, PoseStack stack, float[] rgb,
-                                       double ax, double ay, double az, float aa,
-                                       double bx, double by, double bz, float ba,
-                                       double cx, double cy, double cz, float ca,
-                                       double dx, double dy, double dz, float da) {
-        PoseStack.Pose pose = stack.last();
-        // front face
-        bb.addVertex(pose, (float) ax, (float) ay, (float) az).setColor(rgb[0], rgb[1], rgb[2], aa);
-        bb.addVertex(pose, (float) bx, (float) by, (float) bz).setColor(rgb[0], rgb[1], rgb[2], ba);
-        bb.addVertex(pose, (float) cx, (float) cy, (float) cz).setColor(rgb[0], rgb[1], rgb[2], ca);
-        bb.addVertex(pose, (float) dx, (float) dy, (float) dz).setColor(rgb[0], rgb[1], rgb[2], da);
-        // back face (reversed winding) so the band is visible from above and below
-        bb.addVertex(pose, (float) dx, (float) dy, (float) dz).setColor(rgb[0], rgb[1], rgb[2], da);
-        bb.addVertex(pose, (float) cx, (float) cy, (float) cz).setColor(rgb[0], rgb[1], rgb[2], ca);
-        bb.addVertex(pose, (float) bx, (float) by, (float) bz).setColor(rgb[0], rgb[1], rgb[2], ba);
-        bb.addVertex(pose, (float) ax, (float) ay, (float) az).setColor(rgb[0], rgb[1], rgb[2], aa);
     }
 
     public static void drawManySelectionBoxes(PoseStack stack, Entity player, Collection<BlockPos> positions, Color color) {

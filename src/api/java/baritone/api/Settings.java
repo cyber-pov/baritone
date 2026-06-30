@@ -93,6 +93,33 @@ public final class Settings {
     public final Setting<Boolean> allowInventory = new Setting<>(false);
 
     /**
+     * Automatically eat food from the hotbar when hungry, using Minecraft's own item-use (vanilla eating).
+     */
+    public final Setting<Boolean> autoEat = new Setting<>(false);
+
+    /**
+     * Upper bound (out of 20) of the hunger level at which auto eat triggers. The actual trigger is randomised a
+     * little below this each time (roughly {@code value-3}..{@code value}), and reacting is further delayed, so it
+     * does not fire on an exact, fixed value the instant the bar drops. Eating then continues until full.
+     */
+    public final Setting<Integer> autoEatThreshold = new Setting<>(16);
+
+    /**
+     * Only start eating while Baritone is actively pathing (e.g. mining), not while it is idle or you are in manual
+     * control. An eating session, once started, always finishes (Baritone pauses pathing to eat, which is why only
+     * the trigger is gated, not the ongoing bite).
+     */
+    public final Setting<Boolean> autoEatOnlyWhilePathing = new Setting<>(true);
+
+    /**
+     * Pause pathing (releasing all movement keys) while a container screen is open, e.g. your inventory, a chest, or a
+     * furnace. A real player does not walk while a container is open, so moving in that state looks suspicious to
+     * anticheat. Non-container screens such as chat are intentionally not affected. Only pauses when it is safe to
+     * cancel the current movement, so it won't drop you mid-jump.
+     */
+    public final Setting<Boolean> pauseWhenScreenOpen = new Setting<>(true);
+
+    /**
      * Wait this many ticks between InventoryBehavior moving inventory items
      */
     public final Setting<Integer> ticksBetweenInventoryMoves = new Setting<>(1);
@@ -482,6 +509,16 @@ public final class Settings {
     public final Setting<Integer> mobAvoidanceRadius = new Setting<>(8);
 
     /**
+     * Multiplies the cost of any movement whose destination is adjacent to lava, so paths prefer to
+     * keep their distance from lava the way a careful human would.
+     * <p>
+     * Set to 1.0 to disable this feature (no extra work is done while pathing when it's 1.0).
+     * <p>
+     * Set above 1.0 to make Baritone go out of its way to avoid walking next to lava.
+     */
+    public final Setting<Double> lavaAvoidanceCoefficient = new Setting<>(3.0);
+
+    /**
      * When running a goto towards a container block (chest, ender chest, furnace, etc),
      * right click and open it once you arrive.
      */
@@ -750,16 +787,6 @@ public final class Settings {
      * Line width of the goal when rendered, in pixels
      */
     public final Setting<Float> goalRenderLineWidthPixels = new Setting<>(3F);
-
-    /**
-     * Render the path as a soft glowing ribbon (a flat band of light lying along the path) instead of a thin line.
-     */
-    public final Setting<Boolean> renderPathRibbon = new Setting<>(true);
-
-    /**
-     * Full width, in blocks, of the soft glow ribbon used when {@link #renderPathRibbon} is enabled.
-     */
-    public final Setting<Double> pathRibbonWidth = new Setting<>(0.6D);
 
     /**
      * Start fading out the path at 20 movements ahead, and stop rendering it entirely 30 movements ahead.
@@ -1219,6 +1246,40 @@ public final class Settings {
      * This will always explore, regardless of exploreForBlocks
      */
     public final Setting<Boolean> legitMine = new Setting<>(false);
+
+    /**
+     * ORESIM: when enabled (and a valid {@link #oreSimSeed} is set), the mine process additionally injects ore
+     * locations predicted from the world seed by simulating vanilla overworld ore generation ("seed x-ray").
+     * <p>
+     * This lets {@code #mine} path directly towards ores in unloaded chunks. Predictions are vein-center
+     * approximations; once a chunk actually loads, Baritone's normal scan/{@code addNearby} takes over and the
+     * (now verifiable) real ore blocks replace the predictions, while wrong guesses in loaded chunks are pruned
+     * automatically. Accuracy depends on the server using vanilla overworld worldgen.
+     */
+    public final Setting<Boolean> oreSim = new Setting<>(false);
+
+    /**
+     * The world seed used by {@link #oreSim} to predict ore locations. 0 means "not set" (ORESIM stays inactive).
+     */
+    public final Setting<Long> oreSimSeed = new Setting<>(0L);
+
+    /**
+     * How many chunks (radius, in chunks) around the player {@link #oreSim} predicts ore locations for on each scan.
+     */
+    public final Setting<Integer> oreSimChunkRadius = new Setting<>(8);
+
+    /**
+     * For anti-xray servers: trust {@link #oreSim} predictions even when the loaded chunk shows no ore there.
+     * <p>
+     * Anti-xray hides non-exposed ores by sending them to the client as plain stone/deepslate, so Baritone's normal
+     * self-correction ({@code prune} drops a predicted location whose loaded block isn't the target ore) throws away
+     * <i>correct</i> predictions too — it can't tell a wrong guess from a hidden hit. With this enabled, a predicted
+     * location is kept as a mining target as long as its block is still solid (i.e. not yet dug), so Baritone digs to
+     * it; the server then reveals/yields the real ore on break. Wrong predictions just dig one block of stone and
+     * fall out naturally once the spot becomes air. Only useful with a correct {@link #oreSimSeed} on a vanilla-worldgen
+     * anti-xray server; leave off on normal servers where seeing-is-believing is more efficient.
+     */
+    public final Setting<Boolean> oreSimTrustPredictions = new Setting<>(false);
 
     /**
      * What Y level to go to for legit strip mining

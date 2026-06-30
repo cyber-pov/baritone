@@ -27,6 +27,7 @@ import baritone.api.utils.Rotation;
 import baritone.api.utils.input.Input;
 import baritone.pathing.movement.MovementState.MovementTarget;
 import baritone.pathing.precompute.Ternary;
+import baritone.utils.BlockBreakHelper;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.ToolSet;
 import net.minecraft.ChatFormatting;
@@ -646,7 +647,12 @@ public interface MovementHelper extends ActionCosts, Helper {
      */
     static void switchToBestToolFor(IPlayerContext ctx, BlockState b, ToolSet ts, boolean preferSilkTouch) {
         if (Baritone.settings().autoTool.value && !Baritone.settings().assumeExternalAutoTool.value) {
-            ctx.player().getInventory().setSelectedSlot(ts.getBestSlot(b.getBlock(), preferSilkTouch));
+            int best = ts.getBestSlot(b.getBlock(), preferSilkTouch);
+            if (ctx.player().getInventory().getSelectedSlot() != best) {
+                ctx.player().getInventory().setSelectedSlot(best);
+                // put a 250-500ms human cooldown before we start breaking, instead of switch+bite in one instant
+                BlockBreakHelper.onToolSwitch();
+            }
         }
     }
 

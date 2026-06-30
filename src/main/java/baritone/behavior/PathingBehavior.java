@@ -36,6 +36,7 @@ import baritone.pathing.path.PathExecutor;
 import baritone.utils.PathRenderer;
 import baritone.utils.PathingCommandContext;
 import baritone.utils.pathing.Favoring;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -100,6 +101,13 @@ public final class PathingBehavior extends Behavior implements IPathingBehavior,
             secretInternalSegmentCancel();
             baritone.getPathingControlManager().cancelEverything();
             return;
+        }
+
+        if (Baritone.settings().pauseWhenScreenOpen.value && ctx.minecraft().screen instanceof AbstractContainerScreen) {
+            // a real player doesn't walk around with their inventory or a chest open; pause so anticheat doesn't see
+            // movement during a container GUI. Only container screens (inventory, chests, furnaces, ...) count -
+            // chat and other non-container screens are intentionally ignored.
+            requestPause();
         }
 
         expectedSegmentStart = pathStart();

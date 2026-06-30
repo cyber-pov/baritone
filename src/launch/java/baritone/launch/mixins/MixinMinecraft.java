@@ -23,6 +23,8 @@ import baritone.api.event.events.PlayerUpdateEvent;
 import baritone.api.event.events.TickEvent;
 import baritone.api.event.events.WorldEvent;
 import baritone.api.event.events.type.EventState;
+import baritone.behavior.AutoEatBehavior;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -182,10 +184,31 @@ public class MixinMinecraft {
     )
     private Screen passEvents(Minecraft instance) {
         // allow user input is only the primary baritone
-        if (BaritoneAPI.getProvider().getPrimaryBaritone().getPathingBehavior().isPathing() && player != null) {
+        if (player != null
+                && (BaritoneAPI.getProvider().getPrimaryBaritone().getPathingBehavior().isPathing()
+                // AutoEat drives the vanilla use key from handleKeybinds, which only runs when screen == null.
+                // Keep it running even with chat / another screen open (and even while not pathing) so eating
+                // doesn't stall. AutoEatBehavior already refuses to eat while a container screen is open.
+                || AutoEatBehavior.holdUseKey)) {
             return null;
         }
         return instance.screen;
+    }
+
+    /**
+     * While {@link AutoEatBehavior} wants to eat, report the vanilla use key as held so that Minecraft's own
+     * keybind handling starts and sustains the item use (eating) to completion. Eating therefore goes entirely
+     * through the vanilla path; Baritone only picks the food slot and flips the flag.
+     */
+    @Redirect(
+            method = "handleKeybinds",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;isDown()Z")
+    )
+    private boolean baritone$holdUseKeyForAutoEat(KeyMapping key) {
+        if (AutoEatBehavior.holdUseKey && key == ((Minecraft) (Object) this).options.keyUse) {
+            return true;
+        }
+        return key.isDown();
     }
 
     // TODO

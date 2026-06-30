@@ -110,6 +110,7 @@ public class Baritone implements IBaritone {
             this.inventoryBehavior    = this.registerBehavior(InventoryBehavior::new);
             this.inputOverrideHandler = this.registerBehavior(InputOverrideHandler::new);
             this.registerBehavior(WaypointBehavior::new);
+            this.registerBehavior(AutoEatBehavior::new);
         }
 
         this.pathingControlManager = new PathingControlManager(this);
@@ -124,6 +125,7 @@ public class Baritone implements IBaritone {
             this.inventoryPauserProcess  = this.registerProcess(InventoryPauserProcess::new);
             this.elytraProcess           = this.registerProcess(ElytraProcess::create);
             this.registerProcess(BackfillProcess::new);
+            this.registerProcess(AutoEatProcess::new);
         }
 
         this.worldProvider = new WorldProvider(this);

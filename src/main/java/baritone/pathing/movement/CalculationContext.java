@@ -82,6 +82,8 @@ public class CalculationContext {
     public double backtrackCostFavoringCoefficient;
     public double jumpPenalty;
     public final double walkOnWaterOnePenalty;
+    public final double lavaAvoidanceCoefficient;
+    public final boolean lavaAvoidance;
     public final BetterWorldBorder worldBorder;
 
     public final PrecomputedData precomputedData;
@@ -153,6 +155,8 @@ public class CalculationContext {
         this.backtrackCostFavoringCoefficient = Baritone.settings().backtrackCostFavoringCoefficient.value;
         this.jumpPenalty = Baritone.settings().jumpPenalty.value;
         this.walkOnWaterOnePenalty = Baritone.settings().walkOnWaterOnePenalty.value;
+        this.lavaAvoidanceCoefficient = Baritone.settings().lavaAvoidanceCoefficient.value;
+        this.lavaAvoidance = this.lavaAvoidanceCoefficient != 1.0D;
         // why cache these things here, why not let the movements just get directly from settings?
         // because if some movements are calculated one way and others are calculated another way,
         // then you get a wildly inconsistent path that isn't optimal for either scenario.
@@ -206,6 +210,26 @@ public class CalculationContext {
             return COST_INF;
         }
         return 1;
+    }
+
+    /**
+     * Returns {@link #lavaAvoidanceCoefficient} if the destination at the given feet position is
+     * adjacent to lava (below it, or horizontally next to the feet or head), otherwise 1.0. Only
+     * called from the pathfinder when {@link #lavaAvoidance} is true.
+     */
+    public double lavaAvoidanceMultiplier(int x, int y, int z) {
+        if (MovementHelper.isLava(get(x, y - 1, z))
+                || MovementHelper.isLava(get(x + 1, y, z))
+                || MovementHelper.isLava(get(x - 1, y, z))
+                || MovementHelper.isLava(get(x, y, z + 1))
+                || MovementHelper.isLava(get(x, y, z - 1))
+                || MovementHelper.isLava(get(x + 1, y + 1, z))
+                || MovementHelper.isLava(get(x - 1, y + 1, z))
+                || MovementHelper.isLava(get(x, y + 1, z + 1))
+                || MovementHelper.isLava(get(x, y + 1, z - 1))) {
+            return lavaAvoidanceCoefficient;
+        }
+        return 1.0D;
     }
 
     public double placeBucketCost() {

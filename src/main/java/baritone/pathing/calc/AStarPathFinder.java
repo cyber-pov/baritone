@@ -162,6 +162,9 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
                     // see issue #18
                     actionCost *= favoring.calculate(hashCode);
                 }
+                if (calcContext.lavaAvoidance) {
+                    actionCost *= calcContext.lavaAvoidanceMultiplier(res.x, res.y, res.z);
+                }
                 PathNode neighbor = getNodeAtPosition(res.x, res.y, res.z, hashCode);
                 double tentativeCost = currentNode.cost + actionCost;
                 if (neighbor.cost - tentativeCost > minimumImprovement) {
